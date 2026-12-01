@@ -4,7 +4,7 @@ return [
     'name' => 'Akademik',
     'label' => 'Master Akademik',
     'group' => 'KURIKULUM',
-    'order' => 10,
+    'order' => 90,
     'topbar' => [
         \App\Modules\Akademik\Livewire\AcademicContextSwitcher::class,
     ],

@@ -151,11 +151,11 @@ class ModuleRegistry
         'DashboardData'      => 'ANALISIS',
 
         'KalenderPendidikan' => 'KURIKULUM',
-        'Akademik'           => 'KURIKULUM',
         'Penilaian'          => 'KURIKULUM',
         'SeniBudaya'         => 'KURIKULUM',
         'Ekstrakurikuler'    => 'KURIKULUM',
         'Rapor'              => 'KURIKULUM',
+        'Akademik'           => 'KURIKULUM',
 
         'Kesiswaan'          => 'KESISWAAN',
         'Absensi'            => 'KESISWAAN',
