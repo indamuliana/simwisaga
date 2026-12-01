@@ -310,6 +310,105 @@ class KepesantrenanModuleTest extends TestCase
         ]);
     }
 
+    public function test_halaqoh_plotting_autocomplete_two_chars_and_existing_member_guard(): void
+    {
+        $this->actingAs($this->adminUser);
+
+        $programUng = Program::where('kode', 'UNG')->firstOrFail();
+        $programReg = Program::firstOrCreate(
+            ['kode' => 'REG'],
+            ['nama' => 'Reguler', 'deskripsi' => 'Program Reguler', 'is_active' => true]
+        );
+
+        $siswaKedua = Siswa::create([
+            'nama' => 'Ahmad Fulan Kedua',
+            'nipd' => '88776655',
+            'nisn' => '1122334455',
+            'jk' => 'L',
+            'program_id' => $programUng->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $siswaReguler = Siswa::create([
+            'nama' => 'Ahmad Reguler',
+            'nipd' => '55443322',
+            'nisn' => '5544332211',
+            'jk' => 'L',
+            'program_id' => $programReg->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $siswaPutri = Siswa::create([
+            'nama' => 'Ahmada Putri Unggulan',
+            'nipd' => '99112233',
+            'nisn' => '9911223344',
+            'jk' => 'P',
+            'program_id' => $programUng->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $halaqohA = PesantrenHalaqoh::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'nama_halaqoh' => 'Halaqoh A Putera',
+            'jenis_kelamin' => 'L',
+        ]);
+
+        $halaqohB = PesantrenHalaqoh::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'nama_halaqoh' => 'Halaqoh B Putera',
+            'jenis_kelamin' => 'L',
+        ]);
+
+        // Plotting siswaUnggulan ke Halaqoh B terlebih dahulu
+        $halaqohB->siswas()->attach($this->siswaUnggulan->id);
+
+        $component = Livewire::test(HalaqohIndex::class)
+            ->call('openPlotting', $halaqohA->id)
+            // Kurang dari 2 huruf belum menampilkan rekomendasi
+            ->set('searchSiswa', 'A')
+            ->assertSee('Ketik 1 huruf lagi untuk menampilkan rekomendasi santri')
+            ->assertDontSee('Ahmad Fulan Kedua')
+            // Minimal 2 huruf langsung menampilkan rekomendasi santri UNG Putra
+            ->set('searchSiswa', 'Ah')
+            ->assertSee('Ahmad Fulan Kedua')
+            ->assertSee('+ Masukkan')
+            // Santri yang sudah terdaftar di Halaqoh B tetap tampil dengan label penanda & non-klikable
+            ->assertSee('Ahmad Santri Unggulan')
+            ->assertSee('Sudah di Halaqoh B Putera')
+            ->assertDontSeeHtml('wire:click="addSiswaToHalaqoh(' . $this->siswaUnggulan->id . ')"')
+            // Santri reguler dan putri tidak muncul di halaqoh putra
+            ->assertDontSee('Ahmad Reguler')
+            ->assertDontSee('Ahmada Putri Unggulan');
+
+        // Percobaan menambahkan santri yang sudah ada di Halaqoh B melalui backend harus ditolak
+        $component->call('addSiswaToHalaqoh', $this->siswaUnggulan->id)
+            ->assertSee('sudah terdaftar di Halaqoh B Putera dan tidak dapat dimasukkan ke halaqoh ini');
+
+        $this->assertDatabaseMissing('pesantren_halaqoh_siswas', [
+            'halaqoh_id' => $halaqohA->id,
+            'siswa_id' => $this->siswaUnggulan->id,
+        ]);
+
+        // Klik langsung rekomendasi santri yang tersedia (Ahmad Fulan Kedua) -> langsung masuk halaqoh A
+        $component->call('addSiswaToHalaqoh', $siswaKedua->id)
+            ->assertSet('searchSiswa', '')
+            ->assertSee('Ahmad Fulan Kedua berhasil dimasukkan ke Halaqoh A Putera');
+
+        $this->assertDatabaseHas('pesantren_halaqoh_siswas', [
+            'halaqoh_id' => $halaqohA->id,
+            'siswa_id' => $siswaKedua->id,
+        ]);
+
+        // Saat diketik lagi, Ahmad Fulan Kedua muncul dengan label "Sudah di halaqoh ini" & tidak bisa diklik
+        $component->set('searchSiswa', 'Fu')
+            ->assertSee('Ahmad Fulan Kedua')
+            ->assertSee('Sudah di halaqoh ini')
+            ->assertDontSeeHtml('wire:click="addSiswaToHalaqoh(' . $siswaKedua->id . ')"');
+    }
+
     public function test_rekap_and_leaderboard_rendering(): void
     {
         $this->actingAs($this->adminUser);

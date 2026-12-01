@@ -277,26 +277,56 @@ class HalaqohIndex extends Component
 
     public function openPlotting(int $halaqohId): void
     {
-        $this->activeHalaqoh = PesantrenHalaqoh::with(['siswas.rombel'])->findOrFail($halaqohId);
+        $this->activeHalaqoh = PesantrenHalaqoh::with(['pengajar', 'siswas.rombel'])->findOrFail($halaqohId);
         $this->reset(['searchSiswa', 'selectedSiswaId']);
         $this->showPlottingModal = true;
     }
 
-    public function addSiswaToHalaqoh(): void
+    public function addSiswaToHalaqoh(?int $siswaId = null): void
     {
         $this->guard('pesantren.halaqoh.kelola');
-        if (! $this->selectedSiswaId || ! $this->activeHalaqoh) {
+        $targetSiswaId = $siswaId ?: (int) $this->selectedSiswaId;
+        if (! $targetSiswaId || ! $this->activeHalaqoh) {
             return;
         }
 
-        PesantrenHalaqohSiswa::updateOrCreate([
+        $siswa = Siswa::with('program')->find($targetSiswaId);
+        if (! $siswa || ! $siswa->is_active || $siswa->program?->kode !== 'UNG') {
+            session()->flash('plotting_error', 'Hanya santri aktif Program Unggulan yang dapat dimasukkan ke halaqoh.');
+
+            return;
+        }
+
+        if ($this->activeHalaqoh->jenis_kelamin && $siswa->jk !== $this->activeHalaqoh->jenis_kelamin) {
+            $labelJk = $this->activeHalaqoh->jenis_kelamin === 'L' ? 'Ikhwan (Putra)' : 'Akhwat (Putri)';
+            session()->flash('plotting_error', "Halaqoh ini khusus santri {$labelJk}.");
+
+            return;
+        }
+
+        // Santri yang sudah tergabung di halaqoh ini atau halaqoh lain (pada TA sama) tidak dapat ditambahkan lagi
+        $existingHalaqoh = $siswa->pesantrenHalaqohs()
+            ->when($this->activeHalaqoh->tahun_ajaran_id, fn ($q, $taId) => $q->where('tahun_ajaran_id', $taId))
+            ->first();
+
+        if ($existingHalaqoh) {
+            if ((int) $existingHalaqoh->id === (int) $this->activeHalaqoh->id) {
+                session()->flash('plotting_error', "{$siswa->nama} sudah terdaftar di halaqoh ini.");
+            } else {
+                session()->flash('plotting_error', "{$siswa->nama} sudah terdaftar di {$existingHalaqoh->nama_halaqoh} dan tidak dapat dimasukkan ke halaqoh ini.");
+            }
+
+            return;
+        }
+
+        PesantrenHalaqohSiswa::firstOrCreate([
             'halaqoh_id' => $this->activeHalaqoh->id,
-            'siswa_id' => $this->selectedSiswaId,
+            'siswa_id' => $siswa->id,
         ]);
 
-        $this->activeHalaqoh->load(['siswas.rombel']);
+        $this->activeHalaqoh->load(['pengajar', 'siswas.rombel']);
         $this->reset(['selectedSiswaId', 'searchSiswa']);
-        session()->flash('message', 'Santri berhasil dimasukkan ke halaqoh.');
+        session()->flash('plotting_message', "{$siswa->nama} berhasil dimasukkan ke {$this->activeHalaqoh->nama_halaqoh}.");
     }
 
     public function removeSiswaFromHalaqoh(int $siswaId): void
@@ -306,8 +336,8 @@ class HalaqohIndex extends Component
             ->where('siswa_id', $siswaId)
             ->delete();
 
-        $this->activeHalaqoh->load(['siswas.rombel']);
-        session()->flash('message', 'Santri dikeluarkan dari halaqoh.');
+        $this->activeHalaqoh->load(['pengajar', 'siswas.rombel']);
+        session()->flash('plotting_message', 'Santri dikeluarkan dari halaqoh.');
     }
 
     public function render()
@@ -321,18 +351,30 @@ class HalaqohIndex extends Component
         $pengajars = Pegawai::where('is_active', true)->orderBy('nama_lengkap')->get();
 
         $availableSiswas = collect();
+        $searchSiswaMinLengthMet = false;
         if ($this->showPlottingModal && $this->activeHalaqoh) {
-            $existingIds = $this->activeHalaqoh->siswas->pluck('id')->toArray();
-            $availableSiswas = Siswa::whereHas('program', fn ($q) => $q->where('kode', 'UNG'))
-                ->where('is_active', true)
-                ->where('jk', $this->activeHalaqoh->jenis_kelamin)
-                ->whereNotIn('id', $existingIds)
-                ->when($this->searchSiswa, function ($q) {
-                    $q->where('nama', 'like', "%{$this->searchSiswa}%")
-                        ->orWhere('nisn', 'like', "%{$this->searchSiswa}%");
-                })
-                ->take(15)
-                ->get();
+            $this->activeHalaqoh->loadMissing(['pengajar', 'siswas.rombel']);
+            $searchTerm = trim((string) $this->searchSiswa);
+            $searchSiswaMinLengthMet = mb_strlen($searchTerm) >= 2;
+
+            if ($searchSiswaMinLengthMet) {
+                $tahunAjaranId = $this->activeHalaqoh->tahun_ajaran_id;
+                $availableSiswas = Siswa::whereHas('program', fn ($q) => $q->where('kode', 'UNG'))
+                    ->where('is_active', true)
+                    ->when($this->activeHalaqoh->jenis_kelamin, fn ($q, $jk) => $q->where('jk', $jk))
+                    ->where(function ($sub) use ($searchTerm) {
+                        $sub->where('nama', 'like', "%{$searchTerm}%")
+                            ->orWhere('nisn', 'like', "%{$searchTerm}%")
+                            ->orWhere('nipd', 'like', "%{$searchTerm}%");
+                    })
+                    ->with([
+                        'rombel',
+                        'pesantrenHalaqohs' => fn ($q) => $q->when($tahunAjaranId, fn ($hq) => $hq->where('tahun_ajaran_id', $tahunAjaranId)),
+                    ])
+                    ->orderBy('nama')
+                    ->take(20)
+                    ->get();
+            }
         }
 
         // Data Rekap Presensi Halaqoh (hanya dimuat jika tab 'rekap' aktif)
@@ -544,6 +586,7 @@ class HalaqohIndex extends Component
             'selectedHalaqoh' => $selectedHalaqoh,
             'pengajars' => $pengajars,
             'availableSiswas' => $availableSiswas,
+            'searchSiswaMinLengthMet' => $searchSiswaMinLengthMet,
             'rekapSiswas' => $rekapSiswas,
             'rekapKamars' => $rekapKamars,
             'rekapRayons' => $rekapRayons,

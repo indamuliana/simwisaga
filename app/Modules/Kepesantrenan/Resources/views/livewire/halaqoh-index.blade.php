@@ -650,30 +650,128 @@
     <!-- Modal Plotting Santri Halaqoh -->
     @if($showPlottingModal && $activeHalaqoh)
         <div class="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div class="bg-surface rounded-2xl border border-border shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                <div class="px-6 py-4 border-b border-border flex items-center justify-between bg-surface-hover/50">
+            <div class="bg-surface rounded-2xl border border-border shadow-2xl w-full max-w-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200" style="max-height: 90vh;">
+                <div class="px-6 py-4 border-b border-border flex items-center justify-between bg-surface-hover/50 shrink-0">
                     <div>
-                        <h3 class="text-base font-bold text-text-main">Santri {{ $activeHalaqoh->nama_halaqoh }}</h3>
-                        <p class="text-xs text-text-secondary">Pengajar: {{ $activeHalaqoh->pengajar?->nama_lengkap ?? '-' }} | {{ $activeHalaqoh->siswas->count() }} Santri</p>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-base font-bold text-text-main">Santri {{ $activeHalaqoh->nama_halaqoh }}</h3>
+                            <span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase {{ $activeHalaqoh->jenis_kelamin === 'L' ? 'bg-blue-100 text-blue-800' : 'bg-pink-100 text-pink-800' }}">
+                                {{ $activeHalaqoh->jenis_kelamin === 'L' ? 'Ikhwan' : 'Akhwat' }}
+                            </span>
+                        </div>
+                        <p class="text-xs text-text-secondary mt-0.5">Pengajar: {{ $activeHalaqoh->pengajar?->nama_lengkap ?? '-' }} | {{ $activeHalaqoh->siswas->count() }} Santri</p>
                     </div>
                     <button wire:click="$set('showPlottingModal', false)" class="text-text-muted hover:text-text-main text-xl">&times;</button>
                 </div>
 
-                <div class="p-6 space-y-5">
-                    @can('pesantren.halaqoh.kelola')
-                        <div class="p-4 bg-surface-hover rounded-xl border border-border space-y-3">
-                            <h4 class="text-xs font-bold uppercase tracking-wider text-text-secondary">Masukkan Santri ke Halaqoh Ini</h4>
-                            <div class="flex gap-2">
-                                <select wire:model="selectedSiswaId" class="select text-xs flex-1">
-                                    <option value="">-- Pilih Santri Unggulan Tersedia --</option>
-                                    @foreach($availableSiswas as $s)
-                                        <option value="{{ $s->id }}">{{ $s->nama }} ({{ $s->rombel?->nama ?? '-' }})</option>
-                                    @endforeach
-                                </select>
-                                <button type="button" wire:click="addSiswaToHalaqoh" class="btn btn-primary text-xs py-2 bg-teal-600 hover:bg-teal-700 whitespace-nowrap">
-                                    + Tambahkan
-                                </button>
+                <div class="p-6 space-y-5 overflow-y-auto flex-1">
+                    @if(session()->has('plotting_message'))
+                        <div class="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                <span>{{ session('plotting_message') }}</span>
                             </div>
+                            <button type="button" onclick="this.parentElement.remove()" class="text-emerald-500 hover:text-emerald-700">&times;</button>
+                        </div>
+                    @endif
+
+                    @if(session()->has('plotting_error'))
+                        <div class="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                <span>{{ session('plotting_error') }}</span>
+                            </div>
+                            <button type="button" onclick="this.parentElement.remove()" class="text-rose-500 hover:text-rose-700">&times;</button>
+                        </div>
+                    @endif
+
+                    @can('pesantren.halaqoh.kelola')
+                        <div class="p-4 bg-surface-hover rounded-xl border border-border space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h4 class="text-xs font-bold uppercase tracking-wider text-text-secondary">Masukkan Santri ke Halaqoh Ini</h4>
+                                <span class="text-[11px] text-text-muted">Khusus Santri Unggulan {{ $activeHalaqoh->jenis_kelamin === 'L' ? 'Putra' : 'Putri' }}</span>
+                            </div>
+
+                            <div class="relative">
+                                <input type="text"
+                                       wire:model.live.debounce.250ms="searchSiswa"
+                                       placeholder="Ketik minimal 2 huruf nama, NISN, atau NIPD santri..."
+                                       class="input pl-9 pr-8 w-full text-sm"
+                                       autocomplete="off">
+                                <svg class="w-4 h-4 text-text-secondary absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+
+                                @if(!empty($searchSiswa))
+                                    <button type="button"
+                                            wire:click="$set('searchSiswa', '')"
+                                            title="Hapus kata kunci"
+                                            class="absolute right-2.5 top-2.5 text-text-muted hover:text-text-main text-sm leading-none">
+                                        &times;
+                                    </button>
+                                @endif
+                            </div>
+
+                            @if($searchSiswaMinLengthMet)
+                                @if($availableSiswas->isNotEmpty())
+                                    <div class="bg-surface rounded-xl border border-border shadow-xs overflow-hidden divide-y divide-border max-h-72 overflow-y-auto">
+                                        @foreach($availableSiswas as $s)
+                                            @php
+                                                $enrolledHalaqoh = $s->pesantrenHalaqohs->first();
+                                                $isEnrolled = (bool) $enrolledHalaqoh;
+                                                $isSameHalaqoh = $isEnrolled && ((int) $enrolledHalaqoh->id === (int) $activeHalaqoh->id);
+                                            @endphp
+
+                                            @if($isEnrolled)
+                                                <div class="w-full text-left p-3 bg-surface-hover/50 flex items-center justify-between gap-3 cursor-not-allowed opacity-75">
+                                                    <div class="min-w-0">
+                                                        <div class="font-semibold text-xs text-text-main truncate">{{ $s->nama }}</div>
+                                                        <div class="text-[11px] text-text-muted truncate">
+                                                            {{ $s->rombel?->nama ?? '-' }} &bull; NISN: {{ $s->nisn ?? '-' }}
+                                                        </div>
+                                                    </div>
+                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 {{ $isSameHalaqoh ? 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' }}">
+                                                        {{ $isSameHalaqoh ? 'Sudah di halaqoh ini' : 'Sudah di ' . $enrolledHalaqoh->nama_halaqoh }}
+                                                    </span>
+                                                </div>
+                                            @else
+                                                <button type="button"
+                                                        wire:key="rec-halaqoh-siswa-{{ $s->id }}"
+                                                        wire:click="addSiswaToHalaqoh({{ $s->id }})"
+                                                        wire:loading.attr="disabled"
+                                                        wire:target="addSiswaToHalaqoh({{ $s->id }})"
+                                                        class="w-full text-left p-3 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors flex items-center justify-between gap-3 cursor-pointer">
+                                                    <div class="min-w-0">
+                                                        <div class="font-bold text-xs text-text-main truncate">{{ $s->nama }}</div>
+                                                        <div class="text-[11px] text-text-muted truncate">
+                                                            {{ $s->rombel?->nama ?? '-' }} &bull; NISN: {{ $s->nisn ?? '-' }}
+                                                        </div>
+                                                    </div>
+                                                    <span class="text-xs text-teal-600 dark:text-teal-400 font-bold shrink-0">+ Masukkan &rarr;</span>
+                                                </button>
+                                            @endif
+                                        @endforeach
+
+                                        @if($availableSiswas->count() >= 20)
+                                            <div class="px-3 py-2 bg-surface-hover/50 text-[11px] text-text-muted text-center">
+                                                Menampilkan 20 hasil teratas. Ketik lebih spesifik jika santri belum terlihat.
+                                            </div>
+                                        @endif
+                                    </div>
+                                @else
+                                    <div class="bg-surface rounded-xl border border-dashed border-border p-3 text-center text-xs text-text-muted">
+                                        Tidak ada santri Unggulan yang cocok dengan "{{ trim($searchSiswa) }}".
+                                    </div>
+                                @endif
+                            @else
+                                <p class="text-[11px] text-text-muted">
+                                    @if(mb_strlen(trim($searchSiswa)) === 1)
+                                        Ketik 1 huruf lagi untuk menampilkan rekomendasi santri...
+                                    @else
+                                        Ketik minimal 2 huruf lalu klik nama santri pada daftar rekomendasi untuk langsung memasukkannya ke halaqoh ini.
+                                    @endif
+                                </p>
+                            @endif
                         </div>
                     @endcan
 
@@ -681,15 +779,20 @@
                         <table class="w-full text-xs text-left">
                             <thead class="bg-surface-hover/80 text-text-secondary border-b border-border">
                                 <tr>
+                                    <th class="p-3 w-10 text-center">No</th>
                                     <th class="p-3">Santri</th>
                                     <th class="p-3">Rombel</th>
                                     <th class="p-3 text-right">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-border">
-                                @forelse($activeHalaqoh->siswas as $siswa)
+                                @forelse($activeHalaqoh->siswas as $idx => $siswa)
                                     <tr class="hover:bg-surface-hover/50">
-                                        <td class="p-3 font-semibold text-text-main">{{ $siswa->nama }}</td>
+                                        <td class="p-3 text-center text-text-muted">{{ $idx + 1 }}</td>
+                                        <td class="p-3 font-semibold text-text-main">
+                                            {{ $siswa->nama }}
+                                            <div class="text-[10px] font-normal text-text-muted">NISN: {{ $siswa->nisn ?? '-' }}</div>
+                                        </td>
                                         <td class="p-3 text-text-secondary">{{ $siswa->rombel?->nama ?? '-' }}</td>
                                         <td class="p-3 text-right">
                                             @can('pesantren.halaqoh.kelola')
@@ -701,7 +804,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="3" class="p-6 text-center text-text-muted">
+                                        <td colspan="4" class="p-6 text-center text-text-muted">
                                             Belum ada santri di halaqoh ini.
                                         </td>
                                     </tr>
@@ -711,7 +814,7 @@
                     </div>
                 </div>
 
-                <div class="px-6 py-3.5 bg-surface-hover/50 border-t border-border flex justify-end">
+                <div class="px-6 py-3.5 bg-surface-hover/50 border-t border-border flex justify-end shrink-0">
                     <button wire:click="$set('showPlottingModal', false)" class="btn btn-secondary text-sm">Tutup</button>
                 </div>
             </div>
