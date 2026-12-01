@@ -480,4 +480,86 @@ class KepesantrenanModuleTest extends TestCase
             ->call('closeDetailSiswa')
             ->assertSet('showDetailModal', false);
     }
+
+    public function test_absensi_kajian_labels_sessions_and_terlambat_status(): void
+    {
+        $this->actingAs($this->adminUser);
+
+        $module = require app_path('Modules/Kepesantrenan/module.php');
+        $halaqohMenu = collect($module['menu'])->firstWhere('route', 'pesantren.halaqoh');
+        $this->assertEquals('Absensi Kajian', $halaqohMenu['label']);
+
+        $programUng = Program::where('kode', 'UNG')->firstOrFail();
+        $siswaKedua = Siswa::create([
+            'nama' => 'Zaid Santri Terlambat',
+            'nipd' => '77665544',
+            'nisn' => '7766554433',
+            'jk' => 'L',
+            'program_id' => $programUng->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $halaqoh = PesantrenHalaqoh::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'nama_halaqoh' => 'Halaqoh Kajian Malam',
+            'jenis_kelamin' => 'L',
+        ]);
+        $halaqoh->siswas()->attach([$this->siswaUnggulan->id, $siswaKedua->id]);
+
+        $component = Livewire::test(HalaqohIndex::class)
+            ->assertSee('Absensi Kajian Santri')
+            ->assertSee('Absensi Kajian')
+            ->assertSee('1. Input Absensi Kajian')
+            ->assertSee('3. Rekap Absensi Kajian')
+            ->assertSet('presensiWaktuSesi', 'subuh')
+            ->assertSee("Ba'da Subuh")
+            ->assertSee("Jum'at Malam")
+            ->assertSee('Sabtu Sore')
+            ->assertSee('Sabtu Malam')
+            ->assertSee('Kajian Tambahan')
+            ->assertDontSee('Tahajud')
+            ->assertDontSee("Ba'da Magrib")
+            ->assertDontSee("Ba'da Isya")
+            ->set('selectedHalaqohId', $halaqoh->id)
+            ->set('presensiTanggal', now()->toDateString())
+            ->set('presensiWaktuSesi', 'jumat_malam')
+            ->assertSee('Hadir')
+            ->assertSee('Terlambat')
+            ->assertSee('Izin')
+            ->assertSee('Sakit')
+            ->assertSee('Alpa')
+            ->set('attendanceMap.' . $this->siswaUnggulan->id, 'T')
+            ->set('attendanceMap.' . $siswaKedua->id, 'A')
+            ->call('savePresensi')
+            ->assertSee('Absensi kajian berhasil disimpan.');
+
+        $this->assertDatabaseHas('pesantren_halaqoh_presensis', [
+            'halaqoh_id' => $halaqoh->id,
+            'waktu_sesi' => 'jumat_malam',
+        ]);
+        $this->assertDatabaseHas('pesantren_halaqoh_presensi_details', [
+            'siswa_id' => $this->siswaUnggulan->id,
+            'status' => 'T',
+        ]);
+        $this->assertDatabaseHas('pesantren_halaqoh_presensi_details', [
+            'siswa_id' => $siswaKedua->id,
+            'status' => 'A',
+        ]);
+
+        // Tambah 1 sesi Sabtu Sore dengan status H -> (1 H + 1 T) / 4 = 50%
+        $component->set('presensiWaktuSesi', 'sabtu_sore')
+            ->set('attendanceMap.' . $this->siswaUnggulan->id, 'H')
+            ->set('attendanceMap.' . $siswaKedua->id, 'A')
+            ->call('savePresensi');
+
+        $component->set('activeTab', 'rekap')
+            ->assertSee('50%')
+            ->assertSee('Total Terlambat (T)')
+            ->assertSee('Total Alpa (A)')
+            ->set('rekapWaktuSesi', 'jumat_malam')
+            ->call('openDetailSiswa', $this->siswaUnggulan->id)
+            ->assertSee("Jum'at Malam")
+            ->assertSee('Terlambat');
+    }
 }

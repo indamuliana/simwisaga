@@ -8,6 +8,7 @@ use App\Modules\Akademik\Models\Jurusan;
 use App\Modules\Akademik\Models\Rayon;
 use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\TahunAjaran;
+use App\Modules\Kepegawaian\Models\Pegawai;
 use App\Modules\Kesiswaan\Models\Siswa;
 use Database\Seeders\AkademikInitialSeeder;
 use Database\Seeders\RolesSeeder;
@@ -196,6 +197,94 @@ class RayonCrudTest extends TestCase
         $this->assertDatabaseHas('rayons', [
             'id' => $this->rayon->id,
             'nama' => 'Bales 1',
+        ]);
+    }
+
+    public function test_semua_pegawai_gtk_dengan_berbagai_role_tampil_dan_bisa_jadi_pembimbing_rayon(): void
+    {
+        $userBendahara = User::factory()->create([
+            'name' => 'Siti Bendahara',
+            'username' => 'siti.bendahara',
+            'is_active' => true,
+        ]);
+        $userBendahara->assignRole('Bendahara');
+
+        $pegawaiBendahara = Pegawai::create([
+            'user_id' => $userBendahara->id,
+            'nama_lengkap' => 'Siti Bendahara GTK',
+            'gelar_belakang' => 'S.E',
+            'nip' => '199001012020012001',
+            'jenis_kelamin' => 'P',
+            'jenis_gtk' => 'tendik',
+            'status_kepegawaian' => 'gty',
+            'is_active' => true,
+        ]);
+
+        $userAdminGtk = User::factory()->create([
+            'name' => 'Mimin Super',
+            'username' => 'mimin.super',
+            'is_active' => true,
+        ]);
+        $userAdminGtk->assignRole('Super Admin');
+
+        Pegawai::create([
+            'user_id' => $userAdminGtk->id,
+            'nama_lengkap' => 'Mimin Muhaemin',
+            'gelar_belakang' => 'S.Pd.I',
+            'jenis_kelamin' => 'L',
+            'jenis_gtk' => 'guru',
+            'status_kepegawaian' => 'gty',
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($this->admin, 'web')
+            ->test(RayonIndex::class)
+            ->call('create')
+            ->assertSee('Siti Bendahara GTK, S.E')
+            ->assertSee('Mimin Muhaemin, S.Pd.I')
+            ->set('nama', 'Garut Kota 1')
+            ->set('wilayah_cakupan', 'Garut Kota')
+            ->set('pembimbing_id', $pegawaiBendahara->user_id)
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSee('Siti Bendahara GTK, S.E')
+            ->assertSee('199001012020012001')
+            ->set('search', 'Bendahara GTK')
+            ->assertSee('Garut Kota 1');
+
+        $this->assertDatabaseHas('rayons', [
+            'nama' => 'Garut Kota 1',
+            'pembimbing_id' => $userBendahara->id,
+        ]);
+    }
+
+    public function test_pegawai_gtk_tanpa_akun_user_otomatis_dibuatkan_akun_saat_dipilih_pembimbing(): void
+    {
+        $pegawaiTanpaAkun = Pegawai::create([
+            'user_id' => null,
+            'nama_lengkap' => 'Ujang Staf Perpustakaan',
+            'jenis_kelamin' => 'L',
+            'jenis_gtk' => 'tendik',
+            'status_kepegawaian' => 'gty',
+            'is_active' => true,
+        ]);
+
+        Livewire::actingAs($this->admin, 'web')
+            ->test(RayonIndex::class)
+            ->call('create')
+            ->assertSee('Ujang Staf Perpustakaan (Tendik — Akun dibuat otomatis)')
+            ->set('nama', 'Tarogong Selatan 1')
+            ->set('pembimbing_id', 'pegawai:' . $pegawaiTanpaAkun->id)
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSee('Ujang Staf Perpustakaan');
+
+        $pegawaiTanpaAkun->refresh();
+        $this->assertNotNull($pegawaiTanpaAkun->user_id);
+
+        $this->assertDatabaseHas('rayons', [
+            'nama' => 'Tarogong Selatan 1',
+            'pembimbing_id' => $pegawaiTanpaAkun->user_id,
         ]);
     }
 }

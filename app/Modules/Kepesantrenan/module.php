@@ -23,9 +23,14 @@ return [
             'permission' => 'pesantren.rekap.lihat',
         ],
         [
-            'label' => 'Halaqoh & Presensi',
+            'label' => 'Absensi Kajian',
             'route' => 'pesantren.halaqoh',
             'permission' => 'pesantren.halaqoh.lihat',
+        ],
+        [
+            'label' => 'Absen Sholat',
+            'route' => 'pesantren.sholat',
+            'permission' => 'pesantren.sholat.lihat',
         ],
     ],
     'permissions' => [
@@ -44,6 +49,10 @@ return [
         'pesantren.halaqoh' => [
             'label' => 'Halaqoh Santri',
             'actions' => ['lihat', 'kelola', 'absen'],
+        ],
+        'pesantren.sholat' => [
+            'label' => 'Absen Sholat',
+            'actions' => ['lihat', 'input'],
         ],
     ],
 ];

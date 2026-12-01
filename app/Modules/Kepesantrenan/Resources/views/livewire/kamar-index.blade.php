@@ -25,7 +25,10 @@
                 Rekap & Rank MLBB
             </a>
             <a href="{{ route('pesantren.halaqoh') }}" class="px-3.5 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:text-text-main hover:bg-surface whitespace-nowrap">
-                Halaqoh & Presensi
+                Absensi Kajian
+            </a>
+            <a href="{{ route('pesantren.sholat') }}" class="px-3.5 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:text-text-main hover:bg-surface whitespace-nowrap">
+                Absen Sholat
             </a>
         </div>
     </div>

@@ -3,7 +3,7 @@
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-text-main">Pengelolaan Rayon</h1>
-            <p class="text-sm text-text-secondary">Pengelompokan siswa berdasarkan wilayah tempat tinggal dan guru pembimbing rayon.</p>
+            <p class="text-sm text-text-secondary">Pengelompokan siswa berdasarkan wilayah tempat tinggal dan pembimbing rayon dari data GTK.</p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
             <div class="relative w-full sm:w-64">
@@ -71,8 +71,11 @@
                             </td>
                             <td class="px-5 py-3.5 text-text-secondary">
                                 @if($r->pembimbing)
-                                    <div class="font-medium text-text-main">{{ $r->pembimbing->name }}</div>
-                                    <div class="text-xs text-text-muted">{{ $r->pembimbing->nip ?? $r->pembimbing->username }}</div>
+                                    @php $peg = $r->pembimbing->pegawai; @endphp
+                                    <div class="font-medium text-text-main">{{ $peg?->nama_gelar ?: $r->pembimbing->name }}</div>
+                                    <div class="text-xs text-text-muted">
+                                        {{ $peg ? ucfirst(strtolower($peg->jenis_gtk ?: 'GTK')) . ' • ' . ($peg->nip ?: ($peg->niy ?: $r->pembimbing->username)) : $r->pembimbing->username }}
+                                    </div>
                                 @else
                                     <span class="text-xs italic text-amber-600 dark:text-amber-400">Belum Ditentukan</span>
                                 @endif
@@ -166,11 +169,11 @@
                     </div>
 
                     <div>
-                        <label class="label font-semibold text-xs text-text-secondary">Guru Pembimbing Rayon</label>
+                        <label class="label font-semibold text-xs text-text-secondary">Pembimbing Rayon (Data GTK)</label>
                         <select wire:model="pembimbing_id" class="input">
                             <option value="">-- Pilih Pembimbing Rayon --</option>
-                            @foreach ($gurus as $g)
-                                <option value="{{ $g->id }}">{{ $g->name }} ({{ $g->nip ?? $g->username }})</option>
+                            @foreach ($pembimbingOptions as $opt)
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
                         @error('pembimbing_id') <p class="text-xs text-rose-500 mt-1">{{ $message }}</p> @enderror
@@ -249,10 +252,11 @@
                     <div class="p-4 rounded-xl border border-border bg-surface-hover/20 space-y-3">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                             <div>
-                                <span class="font-semibold text-text-secondary block">Guru Pembimbing Rayon:</span>
+                                <span class="font-semibold text-text-secondary block">Pembimbing Rayon:</span>
                                 @if($detailRayon->pembimbing)
-                                    <div class="font-bold text-text-main text-sm mt-0.5">{{ $detailRayon->pembimbing->name }}</div>
-                                    <div class="text-text-muted">{{ $detailRayon->pembimbing->nip ?? 'NIP: -' }} &bull; {{ $detailRayon->pembimbing->email ?? $detailRayon->pembimbing->username }}</div>
+                                    @php $detailPeg = $detailRayon->pembimbing->pegawai; @endphp
+                                    <div class="font-bold text-text-main text-sm mt-0.5">{{ $detailPeg?->nama_gelar ?: $detailRayon->pembimbing->name }}</div>
+                                    <div class="text-text-muted">{{ $detailPeg?->nip ?: ($detailPeg?->niy ?: 'NIP: -') }} &bull; {{ $detailPeg?->email ?: ($detailRayon->pembimbing->email ?? $detailRayon->pembimbing->username) }}</div>
                                 @else
                                     <span class="italic text-amber-600 dark:text-amber-400 mt-0.5 block">Belum Ditentukan</span>
                                 @endif

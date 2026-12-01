@@ -17,7 +17,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 #[Layout('components.layouts.app')]
-#[Title('Halaqoh & Presensi Santri')]
+#[Title('Absensi Kajian Santri')]
 class HalaqohIndex extends Component
 {
     use GuardsPermission;
@@ -55,7 +55,7 @@ class HalaqohIndex extends Component
 
     public $presensiCatatan = '';
 
-    // Format: [ siswa_id => 'H' / 'S' / 'I' / 'A' ]
+    // Format: [ siswa_id => 'H' / 'T' / 'I' / 'S' / 'A' ]
     public $attendanceMap = [];
 
     public $attendanceNotes = [];
@@ -158,9 +158,9 @@ class HalaqohIndex extends Component
 
         $map = [];
         $notes = [];
+        $this->presensiCatatan = $existing?->catatan ?? '';
 
         if ($existing) {
-            $this->presensiCatatan = $existing->catatan ?? '';
             foreach ($existing->details as $d) {
                 $map[$d->siswa_id] = $d->status;
                 $notes[$d->siswa_id] = $d->catatan ?? '';
@@ -180,6 +180,10 @@ class HalaqohIndex extends Component
 
     public function setAllStatus(string $status): void
     {
+        if (! array_key_exists($status, PesantrenHalaqohPresensi::STATUS_OPTIONS)) {
+            return;
+        }
+
         foreach ($this->attendanceMap as $id => $val) {
             $this->attendanceMap[$id] = $status;
         }
@@ -192,11 +196,16 @@ class HalaqohIndex extends Component
             return;
         }
 
+        $allowedStatuses = array_keys(PesantrenHalaqohPresensi::STATUS_OPTIONS);
+        $sesi = array_key_exists((string) $this->presensiWaktuSesi, PesantrenHalaqohPresensi::SESI_OPTIONS)
+            ? (string) $this->presensiWaktuSesi
+            : 'subuh';
+
         $presensi = PesantrenHalaqohPresensi::updateOrCreate(
             [
                 'halaqoh_id' => $this->selectedHalaqohId,
                 'tanggal' => $this->presensiTanggal,
-                'waktu_sesi' => $this->presensiWaktuSesi,
+                'waktu_sesi' => $sesi,
             ],
             [
                 'catatan' => $this->presensiCatatan ?: null,
@@ -204,19 +213,21 @@ class HalaqohIndex extends Component
         );
 
         foreach ($this->attendanceMap as $siswaId => $status) {
+            $validStatus = in_array($status, $allowedStatuses, true) ? $status : 'H';
+
             PesantrenHalaqohPresensiDetail::updateOrCreate(
                 [
                     'presensi_id' => $presensi->id,
                     'siswa_id' => $siswaId,
                 ],
                 [
-                    'status' => $status,
+                    'status' => $validStatus,
                     'catatan' => $this->attendanceNotes[$siswaId] ?? null,
                 ]
             );
         }
 
-        session()->flash('message', 'Presensi halaqoh berhasil disimpan.');
+        session()->flash('message', 'Absensi kajian berhasil disimpan.');
     }
 
     // CRUD Halaqoh
@@ -401,7 +412,7 @@ class HalaqohIndex extends Component
                         $q->where('halaqoh_id', $this->rekapHalaqohId);
                     }
                     if ($this->rekapWaktuSesi) {
-                        $q->where('waktu_sesi', $this->rekapWaktuSesi);
+                        $q->whereRaw('LOWER(waktu_sesi) = ?', [strtolower($this->rekapWaktuSesi)]);
                     }
                 });
 
@@ -411,14 +422,16 @@ class HalaqohIndex extends Component
                     COUNT(*) as total_records,
                     COUNT(DISTINCT presensi_id) as total_pertemuan,
                     SUM(CASE WHEN status = 'H' THEN 1 ELSE 0 END) as total_h,
-                    SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as total_s,
+                    SUM(CASE WHEN status = 'T' THEN 1 ELSE 0 END) as total_t,
                     SUM(CASE WHEN status = 'I' THEN 1 ELSE 0 END) as total_i,
+                    SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as total_s,
                     SUM(CASE WHEN status = 'A' THEN 1 ELSE 0 END) as total_a
                 ")
                 ->first();
 
+            // Terlambat tetap terhitung hadir dalam persentase kehadiran ((H + T) / total)
             $globalPersen = ($globalStats && $globalStats->total_records > 0)
-                ? round(($globalStats->total_h / $globalStats->total_records) * 100, 1)
+                ? round((($globalStats->total_h + $globalStats->total_t) / $globalStats->total_records) * 100, 1)
                 : 0;
 
             // Stats per Santri (keyed by siswa_id)
@@ -427,8 +440,9 @@ class HalaqohIndex extends Component
                     siswa_id,
                     COUNT(*) as total_sesi,
                     SUM(CASE WHEN status = 'H' THEN 1 ELSE 0 END) as total_h,
-                    SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as total_s,
+                    SUM(CASE WHEN status = 'T' THEN 1 ELSE 0 END) as total_t,
                     SUM(CASE WHEN status = 'I' THEN 1 ELSE 0 END) as total_i,
+                    SUM(CASE WHEN status = 'S' THEN 1 ELSE 0 END) as total_s,
                     SUM(CASE WHEN status = 'A' THEN 1 ELSE 0 END) as total_a
                 ")
                 ->groupBy('siswa_id')
@@ -451,13 +465,7 @@ class HalaqohIndex extends Component
                 ->orderBy('nama')
                 ->get()
                 ->map(function ($s) use ($siswaStats) {
-                    $st = $siswaStats[$s->id] ?? null;
-                    $totalSesi = $st ? (int) $st->total_sesi : 0;
-                    $h = $st ? (int) $st->total_h : 0;
-                    $s_count = $st ? (int) $st->total_s : 0;
-                    $i = $st ? (int) $st->total_i : 0;
-                    $a = $st ? (int) $st->total_a : 0;
-                    $persen = $totalSesi > 0 ? round(($h / $totalSesi) * 100, 1) : 0;
+                    $agg = $this->aggregateAttendanceForIds(collect([$s->id]), $siswaStats);
 
                     return (object) [
                         'id' => $s->id,
@@ -467,12 +475,7 @@ class HalaqohIndex extends Component
                         'rayon' => $s->rayon?->nama ?? '-',
                         'kamar' => $s->pesantrenKamars->first()?->nama_kamar ?? '-',
                         'halaqoh' => $s->pesantrenHalaqohs->first()?->nama_halaqoh ?? '-',
-                        'total_sesi' => $totalSesi,
-                        'h' => $h,
-                        's' => $s_count,
-                        'i' => $i,
-                        'a' => $a,
-                        'persen' => $persen,
+                        ...$agg,
                     ];
                 });
 
@@ -484,80 +487,34 @@ class HalaqohIndex extends Component
                 ->get()
                 ->map(function ($k) use ($siswaStats) {
                     $siswaIds = $k->siswas->pluck('id');
-                    $totalSantri = $siswaIds->count();
-                    $totalSesi = 0;
-                    $h = 0;
-                    $s_count = 0;
-                    $i = 0;
-                    $a = 0;
-
-                    foreach ($siswaIds as $sid) {
-                        if (isset($siswaStats[$sid])) {
-                            $st = $siswaStats[$sid];
-                            $totalSesi += (int) $st->total_sesi;
-                            $h += (int) $st->total_h;
-                            $s_count += (int) $st->total_s;
-                            $i += (int) $st->total_i;
-                            $a += (int) $st->total_a;
-                        }
-                    }
-
-                    $persen = $totalSesi > 0 ? round(($h / $totalSesi) * 100, 1) : 0;
+                    $agg = $this->aggregateAttendanceForIds($siswaIds, $siswaStats);
 
                     return (object) [
                         'id' => $k->id,
                         'nama_kamar' => $k->nama_kamar,
                         'gedung' => $k->gedung ?? '-',
                         'musrif' => $k->musrif?->nama_lengkap ?? '-',
-                        'total_santri' => $totalSantri,
-                        'total_sesi' => $totalSesi,
-                        'h' => $h,
-                        's' => $s_count,
-                        'i' => $i,
-                        'a' => $a,
-                        'persen' => $persen,
+                        'total_santri' => $siswaIds->count(),
+                        ...$agg,
                     ];
                 });
 
             // 3. Rekap Per Rayon
-            $rekapRayons = Rayon::with(['pembimbing', 'siswas' => function ($q) {
+            $rekapRayons = Rayon::with(['pembimbing.pegawai', 'siswas' => function ($q) {
                 $q->where('is_active', true)->whereHas('program', fn ($p) => $p->where('kode', 'UNG'));
             }])
                 ->orderBy('nama')
                 ->get()
                 ->map(function ($r) use ($siswaStats) {
                     $siswaIds = $r->siswas->pluck('id');
-                    $totalSantri = $siswaIds->count();
-                    $totalSesi = 0;
-                    $h = 0;
-                    $s_count = 0;
-                    $i = 0;
-                    $a = 0;
-
-                    foreach ($siswaIds as $sid) {
-                        if (isset($siswaStats[$sid])) {
-                            $st = $siswaStats[$sid];
-                            $totalSesi += (int) $st->total_sesi;
-                            $h += (int) $st->total_h;
-                            $s_count += (int) $st->total_s;
-                            $i += (int) $st->total_i;
-                            $a += (int) $st->total_a;
-                        }
-                    }
-
-                    $persen = $totalSesi > 0 ? round(($h / $totalSesi) * 100, 1) : 0;
+                    $agg = $this->aggregateAttendanceForIds($siswaIds, $siswaStats);
 
                     return (object) [
                         'id' => $r->id,
                         'nama' => $r->nama,
-                        'pembimbing' => $r->pembimbing?->name ?? ($r->pembimbing?->nama_lengkap ?? '-'),
-                        'total_santri' => $totalSantri,
-                        'total_sesi' => $totalSesi,
-                        'h' => $h,
-                        's' => $s_count,
-                        'i' => $i,
-                        'a' => $a,
-                        'persen' => $persen,
+                        'pembimbing' => $r->pembimbing?->pegawai?->nama_gelar ?: ($r->pembimbing?->name ?? '-'),
+                        'total_santri' => $siswaIds->count(),
+                        ...$agg,
                     ];
                 });
 
@@ -572,7 +529,7 @@ class HalaqohIndex extends Component
                             $q->where('halaqoh_id', $this->rekapHalaqohId);
                         }
                         if ($this->rekapWaktuSesi) {
-                            $q->where('waktu_sesi', $this->rekapWaktuSesi);
+                            $q->whereRaw('LOWER(waktu_sesi) = ?', [strtolower($this->rekapWaktuSesi)]);
                         }
                     })
                     ->with(['presensi.halaqoh'])
@@ -595,5 +552,40 @@ class HalaqohIndex extends Component
             'detailSiswa' => $detailSiswa,
             'detailPresensis' => $detailPresensis,
         ]);
+    }
+
+    /**
+     * Hitung agregat kehadiran (H, T, I, S, A) dan persentase hadir (H + T) untuk sekumpulan ID santri.
+     */
+    protected function aggregateAttendanceForIds(\Illuminate\Support\Collection $siswaIds, \Illuminate\Support\Collection $siswaStats): array
+    {
+        $totalSesi = 0;
+        $h = 0;
+        $t = 0;
+        $i = 0;
+        $s = 0;
+        $a = 0;
+
+        foreach ($siswaIds as $sid) {
+            if (isset($siswaStats[$sid])) {
+                $st = $siswaStats[$sid];
+                $totalSesi += (int) $st->total_sesi;
+                $h += (int) $st->total_h;
+                $t += (int) $st->total_t;
+                $i += (int) $st->total_i;
+                $s += (int) $st->total_s;
+                $a += (int) $st->total_a;
+            }
+        }
+
+        return [
+            'total_sesi' => $totalSesi,
+            'h' => $h,
+            't' => $t,
+            'i' => $i,
+            's' => $s,
+            'a' => $a,
+            'persen' => $totalSesi > 0 ? round((($h + $t) / $totalSesi) * 100, 1) : 0,
+        ];
     }
 }

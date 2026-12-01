@@ -6,10 +6,10 @@
                 <svg class="w-7 h-7 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                 </svg>
-                Halaqoh & Presensi Santri
+                Absensi Kajian Santri
             </h2>
             <p class="text-sm text-text-secondary mt-1">
-                Pengelompokan santri unggulan (Halaqoh A, B, C, dst.), penunjukan pengajar halaqoh, dan presensi mandiri tanggal bebas.
+                Pengelompokan santri unggulan (Halaqoh A, B, C, dst.), penunjukan pengajar halaqoh, dan absensi kajian tanggal bebas.
             </p>
         </div>
 
@@ -25,7 +25,10 @@
                 Rekap & Rank MLBB
             </a>
             <a href="{{ route('pesantren.halaqoh') }}" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold bg-white dark:bg-gray-800 text-teal-600 dark:text-teal-400 shadow-xs whitespace-nowrap">
-                Halaqoh & Presensi
+                Absensi Kajian
+            </a>
+            <a href="{{ route('pesantren.sholat') }}" class="px-3.5 py-1.5 rounded-lg text-sm font-medium text-text-secondary hover:text-text-main hover:bg-surface whitespace-nowrap">
+                Absen Sholat
             </a>
         </div>
     </div>
@@ -41,13 +44,13 @@
         </div>
     @endif
 
-    <!-- 3 Sub-Tab: Presensi Halaqoh vs Kelompok Halaqoh vs Rekap Presensi -->
+    <!-- 3 Sub-Tab: Absensi Kajian vs Kelompok Halaqoh vs Rekap Absensi Kajian -->
     <div class="flex flex-wrap items-center gap-2 border-b border-border pb-1">
         <button type="button" wire:click="$set('activeTab', 'presensi')"
                 class="px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2
                 {{ $activeTab === 'presensi' ? 'bg-teal-600 text-white shadow-md' : 'text-text-secondary hover:text-text-main hover:bg-surface-hover' }}">
             <span>📋</span>
-            <span>1. Presensi Harian Halaqoh</span>
+            <span>1. Input Absensi Kajian</span>
         </button>
 
         <button type="button" wire:click="$set('activeTab', 'kelompok')"
@@ -61,7 +64,7 @@
                 class="px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2
                 {{ $activeTab === 'rekap' ? 'bg-teal-600 text-white shadow-md' : 'text-text-secondary hover:text-text-main hover:bg-surface-hover' }}">
             <span>📊</span>
-            <span>3. Rekap Presensi Halaqoh</span>
+            <span>3. Rekap Absensi Kajian</span>
         </button>
     </div>
 
@@ -89,11 +92,9 @@
                     <div class="sm:col-span-3">
                         <label class="block text-xs font-bold uppercase tracking-wider text-text-secondary mb-1">Waktu / Sesi</label>
                         <select wire:model.live="presensiWaktuSesi" class="select w-full text-sm">
-                            <option value="subuh">Ba'da Subuh</option>
-                            <option value="ashar">Ba'da Ashar</option>
-                            <option value="maghrib">Ba'da Maghrib</option>
-                            <option value="isya">Ba'da Isya</option>
-                            <option value="kegiatan">Kegiatan Tambahan</option>
+                            @foreach(\App\Modules\Kepesantrenan\Models\PesantrenHalaqohPresensi::SESI_OPTIONS as $sesiKey => $sesiLabel)
+                                <option value="{{ $sesiKey }}">{{ $sesiLabel }}</option>
+                            @endforeach
                         </select>
                     </div>
 
@@ -144,30 +145,34 @@
                                         </td>
                                         <td class="p-3.5 text-text-secondary">{{ $siswa->rombel?->nama ?? '-' }}</td>
 
-                                        <!-- Tombol Pilihan Status H / S / I / A -->
+                                        <!-- Tombol Pilihan Status: Hadir, Terlambat, Izin, Sakit, Alpa -->
                                         <td class="p-3.5 text-center">
-                                            <div class="inline-flex rounded-lg border border-border p-0.5 bg-surface-hover">
+                                            <div class="inline-flex flex-wrap justify-center rounded-lg border border-border p-0.5 bg-surface-hover gap-0.5">
                                                 <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'H')"
-                                                        class="px-3 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'H' ? 'bg-emerald-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
-                                                    Hadir (H)
+                                                        class="px-2.5 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'H' ? 'bg-emerald-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
+                                                    Hadir
                                                 </button>
-                                                <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'S')"
-                                                        class="px-3 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'S' ? 'bg-amber-500 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
-                                                    Sakit (S)
+                                                <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'T')"
+                                                        class="px-2.5 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'T' ? 'bg-purple-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
+                                                    Terlambat
                                                 </button>
                                                 <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'I')"
-                                                        class="px-3 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'I' ? 'bg-blue-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
-                                                    Izin (I)
+                                                        class="px-2.5 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'I' ? 'bg-blue-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
+                                                    Izin
+                                                </button>
+                                                <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'S')"
+                                                        class="px-2.5 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'S' ? 'bg-amber-500 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
+                                                    Sakit
                                                 </button>
                                                 <button type="button" wire:click="$set('attendanceMap.{{ $siswa->id }}', 'A')"
-                                                        class="px-3 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'A' ? 'bg-rose-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
-                                                    Alfa (A)
+                                                        class="px-2.5 py-1 text-xs font-black rounded transition-all {{ $currentStatus === 'A' ? 'bg-rose-600 text-white shadow-xs' : 'text-text-muted hover:text-text-main' }}">
+                                                    Alpa
                                                 </button>
                                             </div>
                                         </td>
 
                                         <td class="p-3.5">
-                                            <input type="text" wire:model="attendanceNotes.{{ $siswa->id }}" placeholder="Alasan jika S/I/A..." class="input text-xs w-full py-1">
+                                            <input type="text" wire:model="attendanceNotes.{{ $siswa->id }}" placeholder="Catatan jika T/I/S/A..." class="input text-xs w-full py-1">
                                         </td>
                                     </tr>
                                 @empty
@@ -185,7 +190,7 @@
                         <div class="p-4 bg-surface-hover/50 border-t border-border flex justify-end">
                             <button type="button" wire:click="savePresensi" class="btn btn-primary text-sm px-6 py-2.5 bg-teal-600 hover:bg-teal-700 flex items-center gap-2 shadow-md">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                <span>Simpan Presensi Halaqoh</span>
+                                <span>Simpan Absensi Kajian</span>
                             </button>
                         </div>
                     @endif
@@ -322,46 +327,55 @@
                         <label class="block text-xs font-bold uppercase tracking-wider text-text-secondary mb-1">Filter Waktu Sesi</label>
                         <select wire:model.live="rekapWaktuSesi" class="select w-full text-xs font-semibold">
                             <option value="">Semua Waktu Sesi</option>
-                            <option value="Subuh">Subuh</option>
-                            <option value="Ashar">Ashar</option>
-                            <option value="Maghrib">Maghrib</option>
-                            <option value="Isya">Isya</option>
+                            @foreach(\App\Modules\Kepesantrenan\Models\PesantrenHalaqohPresensi::SESI_OPTIONS as $sesiKey => $sesiLabel)
+                                <option value="{{ $sesiKey }}">{{ $sesiLabel }}</option>
+                            @endforeach
                         </select>
                     </div>
                 </div>
             </div>
 
             <!-- KPI Ringkasan Global Kehadiran -->
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-text-secondary">Pertemuan Sesi</div>
-                    <div class="text-2xl font-black text-text-main mt-1">{{ $globalStats->total_pertemuan ?? 0 }}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Sesi terlaksana</div>
+            <div class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-text-secondary">Pertemuan Sesi</div>
+                        <div class="text-2xl font-black text-text-main mt-1">{{ $globalStats->total_pertemuan ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Sesi kajian terlaksana</div>
+                    </div>
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-text-secondary">Rata-rata Kehadiran (H + T)</div>
+                        <div class="text-2xl font-black text-teal-600 mt-1">{{ $globalPersen }}%</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Hadir tepat waktu + Terlambat</div>
+                    </div>
                 </div>
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-text-secondary">Rata-rata Hadir</div>
-                    <div class="text-2xl font-black text-teal-600 mt-1">{{ $globalPersen }}%</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Persentase kehadiran</div>
-                </div>
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-emerald-600">Total Hadir (H)</div>
-                    <div class="text-2xl font-black text-emerald-600 mt-1">{{ $globalStats->total_h ?? 0 }}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Santri hadir</div>
-                </div>
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-amber-600">Total Sakit (S)</div>
-                    <div class="text-2xl font-black text-amber-600 mt-1">{{ $globalStats->total_s ?? 0 }}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Santri sakit</div>
-                </div>
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-sky-600">Total Izin (I)</div>
-                    <div class="text-2xl font-black text-sky-600 mt-1">{{ $globalStats->total_i ?? 0 }}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Santri izin</div>
-                </div>
-                <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
-                    <div class="text-[11px] font-bold uppercase text-rose-600">Total Alfa (A)</div>
-                    <div class="text-2xl font-black text-rose-600 mt-1">{{ $globalStats->total_a ?? 0 }}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5">Santri alfa / tanpa kabar</div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-emerald-600">Total Hadir (H)</div>
+                        <div class="text-2xl font-black text-emerald-600 mt-1">{{ $globalStats->total_h ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Santri hadir tepat waktu</div>
+                    </div>
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-purple-600">Total Terlambat (T)</div>
+                        <div class="text-2xl font-black text-purple-600 mt-1">{{ $globalStats->total_t ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Santri hadir terlambat</div>
+                    </div>
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-sky-600">Total Izin (I)</div>
+                        <div class="text-2xl font-black text-sky-600 mt-1">{{ $globalStats->total_i ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Santri izin</div>
+                    </div>
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs">
+                        <div class="text-[11px] font-bold uppercase text-amber-600">Total Sakit (S)</div>
+                        <div class="text-2xl font-black text-amber-600 mt-1">{{ $globalStats->total_s ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Santri sakit</div>
+                    </div>
+                    <div class="bg-surface p-4 rounded-2xl border border-border shadow-xs col-span-2 sm:col-span-1">
+                        <div class="text-[11px] font-bold uppercase text-rose-600">Total Alpa (A)</div>
+                        <div class="text-2xl font-black text-rose-600 mt-1">{{ $globalStats->total_a ?? 0 }}</div>
+                        <div class="text-[11px] text-text-muted mt-0.5">Santri alpa / tanpa kabar</div>
+                    </div>
                 </div>
             </div>
 
@@ -408,10 +422,11 @@
                                     <th class="p-3 font-bold">Santri</th>
                                     <th class="p-3 font-bold">Halaqoh</th>
                                     <th class="p-3 font-bold">Kamar & Rayon</th>
-                                    <th class="p-3 text-center font-bold text-emerald-600">H</th>
-                                    <th class="p-3 text-center font-bold text-amber-600">S</th>
-                                    <th class="p-3 text-center font-bold text-sky-600">I</th>
-                                    <th class="p-3 text-center font-bold text-rose-600">A</th>
+                                    <th class="p-3 text-center font-bold text-emerald-600" title="Hadir">H</th>
+                                    <th class="p-3 text-center font-bold text-purple-600" title="Terlambat">T</th>
+                                    <th class="p-3 text-center font-bold text-sky-600" title="Izin">I</th>
+                                    <th class="p-3 text-center font-bold text-amber-600" title="Sakit">S</th>
+                                    <th class="p-3 text-center font-bold text-rose-600" title="Alpa">A</th>
                                     <th class="p-3 text-center font-bold">Total Sesi</th>
                                     <th class="p-3 font-bold w-36">Kehadiran</th>
                                     <th class="p-3 text-center font-bold w-20">Aksi</th>
@@ -435,8 +450,9 @@
                                             <div class="text-[11px] text-text-muted">📍 {{ $s->rayon }}</div>
                                         </td>
                                         <td class="p-3 text-center font-bold text-emerald-600">{{ $s->h }}</td>
-                                        <td class="p-3 text-center font-bold text-amber-600">{{ $s->s }}</td>
+                                        <td class="p-3 text-center font-bold text-purple-600">{{ $s->t }}</td>
                                         <td class="p-3 text-center font-bold text-sky-600">{{ $s->i }}</td>
+                                        <td class="p-3 text-center font-bold text-amber-600">{{ $s->s }}</td>
                                         <td class="p-3 text-center font-bold text-rose-600">{{ $s->a }}</td>
                                         <td class="p-3 text-center font-bold text-text-main">{{ $s->total_sesi }}</td>
                                         <td class="p-3">
@@ -458,7 +474,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="11" class="py-8 text-center text-text-muted">
+                                        <td colspan="12" class="py-8 text-center text-text-muted">
                                             Tidak ada data santri yang cocok dengan filter.
                                         </td>
                                     </tr>
@@ -486,8 +502,9 @@
                                     <th class="p-3 font-bold">Musrif / PJ</th>
                                     <th class="p-3 text-center font-bold">Santri Unggulan</th>
                                     <th class="p-3 text-center font-bold text-emerald-600">Total H</th>
-                                    <th class="p-3 text-center font-bold text-amber-600">Total S</th>
+                                    <th class="p-3 text-center font-bold text-purple-600">Total T</th>
                                     <th class="p-3 text-center font-bold text-sky-600">Total I</th>
+                                    <th class="p-3 text-center font-bold text-amber-600">Total S</th>
                                     <th class="p-3 text-center font-bold text-rose-600">Total A</th>
                                     <th class="p-3 text-center font-bold">Total Sesi Rekap</th>
                                     <th class="p-3 font-bold w-40">Kehadiran Kamar</th>
@@ -504,8 +521,9 @@
                                         <td class="p-3 text-text-secondary font-medium">{{ $k->musrif }}</td>
                                         <td class="p-3 text-center font-bold text-text-main">{{ $k->total_santri }} santri</td>
                                         <td class="p-3 text-center font-bold text-emerald-600">{{ $k->h }}</td>
-                                        <td class="p-3 text-center font-bold text-amber-600">{{ $k->s }}</td>
+                                        <td class="p-3 text-center font-bold text-purple-600">{{ $k->t }}</td>
                                         <td class="p-3 text-center font-bold text-sky-600">{{ $k->i }}</td>
+                                        <td class="p-3 text-center font-bold text-amber-600">{{ $k->s }}</td>
                                         <td class="p-3 text-center font-bold text-rose-600">{{ $k->a }}</td>
                                         <td class="p-3 text-center font-bold text-text-main">{{ $k->total_sesi }}</td>
                                         <td class="p-3">
@@ -522,7 +540,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="10" class="py-8 text-center text-text-muted">
+                                        <td colspan="11" class="py-8 text-center text-text-muted">
                                             Belum ada data kamar asrama.
                                         </td>
                                     </tr>
@@ -550,8 +568,9 @@
                                     <th class="p-3 font-bold">Pembimbing Rayon</th>
                                     <th class="p-3 text-center font-bold">Santri Unggulan</th>
                                     <th class="p-3 text-center font-bold text-emerald-600">Total H</th>
-                                    <th class="p-3 text-center font-bold text-amber-600">Total S</th>
+                                    <th class="p-3 text-center font-bold text-purple-600">Total T</th>
                                     <th class="p-3 text-center font-bold text-sky-600">Total I</th>
+                                    <th class="p-3 text-center font-bold text-amber-600">Total S</th>
                                     <th class="p-3 text-center font-bold text-rose-600">Total A</th>
                                     <th class="p-3 text-center font-bold">Total Sesi Rekap</th>
                                     <th class="p-3 font-bold w-40">Kehadiran Rayon</th>
@@ -567,8 +586,9 @@
                                         <td class="p-3 text-text-secondary font-medium">{{ $r->pembimbing }}</td>
                                         <td class="p-3 text-center font-bold text-text-main">{{ $r->total_santri }} santri</td>
                                         <td class="p-3 text-center font-bold text-emerald-600">{{ $r->h }}</td>
-                                        <td class="p-3 text-center font-bold text-amber-600">{{ $r->s }}</td>
+                                        <td class="p-3 text-center font-bold text-purple-600">{{ $r->t }}</td>
                                         <td class="p-3 text-center font-bold text-sky-600">{{ $r->i }}</td>
+                                        <td class="p-3 text-center font-bold text-amber-600">{{ $r->s }}</td>
                                         <td class="p-3 text-center font-bold text-rose-600">{{ $r->a }}</td>
                                         <td class="p-3 text-center font-bold text-text-main">{{ $r->total_sesi }}</td>
                                         <td class="p-3">
@@ -585,7 +605,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="10" class="py-8 text-center text-text-muted">
+                                        <td colspan="11" class="py-8 text-center text-text-muted">
                                             Belum ada data rayon.
                                         </td>
                                     </tr>
@@ -883,17 +903,19 @@
                                                 {{ $dp->presensi?->halaqoh?->nama_halaqoh ?? '-' }}
                                             </td>
                                             <td class="p-2.5 font-medium text-text-main whitespace-nowrap">
-                                                {{ $dp->presensi?->waktu_sesi }}
+                                                {{ \App\Modules\Kepesantrenan\Models\PesantrenHalaqohPresensi::sesiLabel($dp->presensi?->waktu_sesi) }}
                                             </td>
                                             <td class="p-2.5 text-center">
                                                 @if($dp->status === 'H')
                                                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500 text-white">Hadir</span>
-                                                @elseif($dp->status === 'S')
-                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">Sakit</span>
+                                                @elseif($dp->status === 'T')
+                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-600 text-white">Terlambat</span>
                                                 @elseif($dp->status === 'I')
                                                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500 text-white">Izin</span>
+                                                @elseif($dp->status === 'S')
+                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">Sakit</span>
                                                 @elseif($dp->status === 'A')
-                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500 text-white">Alfa</span>
+                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500 text-white">Alpa</span>
                                                 @else
                                                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-200 text-gray-700">-</span>
                                                 @endif
