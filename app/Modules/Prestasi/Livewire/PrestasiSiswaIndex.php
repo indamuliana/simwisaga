@@ -219,7 +219,7 @@ class PrestasiSiswaIndex extends Component
 
     public function save()
     {
-        $this->guard($this->prestasiId ? 'prestasi.siswa.edit' : 'prestasi.siswa.tambah');
+        $this->guard($this->prestasiId ? 'prestasi.edit' : 'prestasi.tambah');
 
         $this->validate([
             'namaPrestasi' => 'required|string|max:255',
@@ -303,7 +303,7 @@ class PrestasiSiswaIndex extends Component
 
     public function delete(int $id)
     {
-        $this->guard('prestasi.siswa.hapus');
+        $this->guard('prestasi.hapus');
 
         $prestasi = Prestasi::findOrFail($id);
         if ($prestasi->sertifikat_file_path) {
