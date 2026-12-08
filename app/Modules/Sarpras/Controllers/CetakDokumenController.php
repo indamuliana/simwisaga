@@ -54,8 +54,8 @@ class CetakDokumenController extends Controller
             ],
             [
                 'judul_jabatan' => 'Mengetahui, Kepala Sekolah',
-                'nama_pejabat' => $school?->kepala_sekolah ?? 'Kepala Sekolah',
-                'nip_pejabat' => $school?->nip_kepsek ?? '-',
+                'nama_pejabat' => $school?->resolvedKepalaSekolahNama() ?? '.................................',
+                'nip_pejabat' => $school?->resolvedKepalaSekolahNip() ?? '-',
             ],
         ];
 
@@ -103,8 +103,8 @@ class CetakDokumenController extends Controller
             ],
             [
                 'judul_jabatan' => 'Menyetujui, Kepala Sekolah',
-                'nama_pejabat' => $school?->kepala_sekolah ?? 'Kepala Sekolah',
-                'nip_pejabat' => $school?->nip_kepsek ?? '-',
+                'nama_pejabat' => $school?->resolvedKepalaSekolahNama() ?? '.................................',
+                'nip_pejabat' => $school?->resolvedKepalaSekolahNip() ?? '-',
             ],
         ];
 
@@ -156,8 +156,8 @@ class CetakDokumenController extends Controller
             ],
             [
                 'judul_jabatan' => 'Mengetahui, Kepala Sekolah',
-                'nama_pejabat' => $school?->kepala_sekolah ?? 'Kepala Sekolah',
-                'nip_pejabat' => $school?->nip_kepsek ?? '-',
+                'nama_pejabat' => $school?->resolvedKepalaSekolahNama() ?? '.................................',
+                'nip_pejabat' => $school?->resolvedKepalaSekolahNip() ?? '-',
             ],
         ];
 

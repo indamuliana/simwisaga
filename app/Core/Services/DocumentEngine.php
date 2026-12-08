@@ -62,8 +62,8 @@ class DocumentEngine
             return [
                 [
                     'judul_jabatan' => 'Mengetahui, Kepala Sekolah',
-                    'nama_pejabat' => $school?->kepala_sekolah ?? 'H. Dedik, M.Pd.',
-                    'nip_pejabat' => $school?->nip_kepsek ?? '-',
+                    'nama_pejabat' => $school?->resolvedKepalaSekolahNama() ?? '.................................',
+                    'nip_pejabat' => $school?->resolvedKepalaSekolahNip() ?? '-',
                 ]
             ];
         }
@@ -76,8 +76,8 @@ class DocumentEngine
 
             switch ($signer->sumber) {
                 case 'kepala_sekolah':
-                    $nama = $school?->kepala_sekolah ?? $nama ?? 'Kepala Sekolah';
-                    $nip = $school?->nip_kepsek ?? $nip;
+                    $nama = $school?->resolvedKepalaSekolahNama() ?? $nama ?? '.................................';
+                    $nip = $school?->resolvedKepalaSekolahNip() ?? $nip;
                     break;
 
                 case 'wali_kelas':

@@ -217,8 +217,8 @@
                     <div>Garut, {{ now()->translatedFormat('d F Y') }}</div>
                     <div style="margin-top: 3px;">Mengetahui,<br><strong>Kepala Sekolah</strong></div>
                     <div class="sign-space"></div>
-                    <div class="signer-name">{{ $school->kepala_sekolah ?? 'H. Dedik, M.Pd.' }}</div>
-                    <div class="signer-nip">NIP: {{ $school->nip_kepsek ?? '-' }}</div>
+                    <div class="signer-name">{{ $school->resolvedKepalaSekolahNama() }}</div>
+                    <div class="signer-nip">NIP: {{ $school->resolvedKepalaSekolahNip() }}</div>
                 </td>
             </tr>
         </table>

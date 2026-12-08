@@ -279,8 +279,8 @@
 				Garut, {{ \Carbon\Carbon::now()->translatedFormat('d F Y') }}<br>
 				Kepala SMK Wikrama 1 Garut
 				<div class="signature-space"></div>
-				<strong>{{ $sekolah->kepala_sekolah ?? 'Kepala Sekolah' }}</strong><br>
-				<span style="font-size: 8pt;">NIP/NRK. {{ $sekolah->nip_kepala_sekolah ?? '-' }}</span>
+				<strong>{{ $sekolah->resolvedKepalaSekolahNama() }}</strong><br>
+				<span style="font-size: 8pt;">NIP/NRK. {{ $sekolah->resolvedKepalaSekolahNip() }}</span>
 			</td>
 		</tr>
 	</table>

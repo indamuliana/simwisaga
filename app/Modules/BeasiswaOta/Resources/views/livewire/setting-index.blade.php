@@ -105,7 +105,7 @@
                         <label class="block text-xs font-semibold text-text-secondary uppercase mb-1">
                             Nama Kepala Sekolah (Penanda Tangan Sertifikat & Kwitansi)
                         </label>
-                        <input type="text" wire:model="kepsekNama" class="input input-bordered w-full text-sm" placeholder="H. Dedik, M.Pd.">
+                        <input type="text" wire:model="kepsekNama" class="input input-bordered w-full text-sm" placeholder="Nama Kepala Sekolah">
                         @error('kepsekNama') <span class="text-xs text-rose-500">{{ $message }}</span> @enderror
                     </div>
 

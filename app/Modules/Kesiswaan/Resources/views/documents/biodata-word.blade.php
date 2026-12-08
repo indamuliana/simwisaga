@@ -417,8 +417,8 @@
  <td style="width: 33%;">
  <div>Mengetahui,<br>Kepala Sekolah</div>
  <div style="height: 60px;"></div>
- <div><b><u>{{ $school->kepala_sekolah ?? 'H. Dedik, M.Pd.' }}</u></b></div>
- <div style="font-size: 8.5pt; color: #475569;">NIP: {{ $school->nip_kepsek ?? '-' }}</div>
+ <div><b><u>{{ $school->resolvedKepalaSekolahNama() }}</u></b></div>
+ <div style="font-size: 8.5pt; color: #475569;">NIP: {{ $school->resolvedKepalaSekolahNip() }}</div>
  </td>
  </tr>
  </table>

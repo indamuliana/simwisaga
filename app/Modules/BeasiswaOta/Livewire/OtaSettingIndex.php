@@ -4,6 +4,7 @@ namespace App\Modules\BeasiswaOta\Livewire;
 
 use App\Core\Concerns\GuardsPermission;
 use App\Modules\BeasiswaOta\Models\OtaSetting;
+use App\Modules\Sistem\Models\School;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -28,9 +29,10 @@ class OtaSettingIndex extends Component
 
         $this->currentBgPath = OtaSetting::get('certificate_bg_path');
         $this->defaultTargetKelompok = (float) OtaSetting::get('default_target_kelompok', 2000000);
+        $school = School::current();
         $this->titimangsaKota = OtaSetting::get('titimangsa_kota', 'Garut');
-        $this->kepsekNama = OtaSetting::get('kepsek_nama', 'H. Dedik, M.Pd.');
-        $this->kepsekNip = OtaSetting::get('kepsek_nip', '-');
+        $this->kepsekNama = OtaSetting::get('kepsek_nama', $school->resolvedKepalaSekolahNama());
+        $this->kepsekNip = OtaSetting::get('kepsek_nip', $school->resolvedKepalaSekolahNip());
         $this->ketuaOtaNama = OtaSetting::get('ketua_ota_nama', 'Koordinator OTA');
         $this->bendaharaNama = OtaSetting::get('bendahara_nama', 'Bendahara Program OTA');
     }

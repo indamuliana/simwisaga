@@ -218,10 +218,10 @@
                 <p>Garut, {{ now()->translatedFormat('d F Y') }}</p>
                 <p style="font-weight: bold; margin-bottom: 50px;">Mengetahui,<br>Kepala Sekolah</p>
                 <p style="font-weight: bold; text-decoration: underline;">
-                    {{ $sekolah->nama_kepala_sekolah ?? 'Kepala Sekolah' }}
+                    {{ $sekolah->resolvedKepalaSekolahNama() }}
                 </p>
                 <p style="font-size: 8pt; color: #555;">
-                    NIP. {{ $sekolah->nip_kepala_sekolah ?? '-' }}
+                    NIP. {{ $sekolah->resolvedKepalaSekolahNip() }}
                 </p>
             </td>
         </tr>
