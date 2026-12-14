@@ -25,6 +25,7 @@ use App\Modules\Rapor\Services\RaporScoreService;
 use App\Modules\SeniBudaya\Models\SeniBudaya;
 use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\Sistem\Models\PeriodeRapor;
+use App\Modules\Sistem\Models\School;
 use Database\Seeders\AkademikInitialSeeder;
 use Database\Seeders\ProgramInitialSeeder;
 use Database\Seeders\RolesSeeder;
@@ -404,6 +405,106 @@ class RaporSubmodulTest extends TestCase
         ]));
 
         $response->assertOk();
+    }
+
+    public function test_rapor_pemerintah_pdf_layout_matches_updated_format(): void
+    {
+        $semGenap = Semester::where('tahun_ajaran_id', $this->ta->id)
+            ->where('semester', 'genap')
+            ->firstOrFail();
+
+        $sekolah = new School([
+            'nama' => 'SMK Lain Yang Berbeda',
+            'alamat' => 'Jl. Alamat DB Yang Tidak Boleh Muncul',
+            'kabupaten' => '',
+            'kop_surat_path' => 'sekolah/dummy-kop.jpg',
+            'kepala_sekolah_nama' => 'Kepala Sekolah Uji, S.Pd.',
+            'kepala_sekolah_nip' => '198001012010011001',
+        ]);
+
+        $groupedAcademic = collect([
+            'A. Mata Pelajaran Umum' => collect([
+                (object) [
+                    'mapel_nama' => 'Bahasa Indonesia',
+                    'nilai_akhir' => 88,
+                    'predikat' => 'Sangat Baik',
+                    'deskripsi_manual' => null,
+                    'deskripsi_tertinggi' => 'Mampu menganalisis teks secara kritis.',
+                    'deskripsi_terendah' => '',
+                ],
+            ]),
+        ]);
+
+        $renderAndAssert = function (Semester $semester, string $expectedSemesterLabel) use ($sekolah, $groupedAcademic) {
+            $studentsData = [
+                [
+                    'siswa' => $this->siswa1->load(['rombel.jurusan', 'rombel.waliKelas', 'riwayatAkademiks']),
+                    'semester' => $semester->load('tahunAjaran'),
+                    'sekolah' => $sekolah,
+                    'tanggal' => '2026-12-18',
+                    'groupedAcademic' => $groupedAcademic,
+                    'ekskuls' => collect(),
+                    'rekapAbsen' => ['sakit' => 0, 'izin' => 0, 'alpa' => 0],
+                    'catatan' => 'Pertahankan semangat belajar.',
+                    'prestasis' => collect(),
+                ],
+            ];
+
+            $html = view('rapor::pdf.pemerintah-nilai', compact('studentsData'))->render();
+
+            // Kop surat dihapus
+            $this->assertStringNotContainsString('header-kop-banner', $html);
+            $this->assertStringNotContainsString('header-kop-fallback', $html);
+            $this->assertStringNotContainsString('Kop Surat', $html);
+
+            // Judul dokumen
+            $this->assertStringContainsString('<div class="title">LAPORAN HASIL BELAJAR</div>', $html);
+            $this->assertStringNotContainsString('LAPORAN HASIL BELAJAR PESERTA DIDIK', $html);
+
+            // Identitas kiri & kanan
+            $this->assertStringContainsString('Nama', $html);
+            $this->assertStringContainsString('NIS/NISN', $html);
+            $this->assertStringContainsString('2026101 / 0012345671', $html);
+            $this->assertStringContainsString('Sekolah', $html);
+            $this->assertStringContainsString('SMK Wikrama 1 Garut', $html);
+            $this->assertStringContainsString('Alamat', $html);
+            $this->assertStringContainsString('Jl Ottista Desa Pasawahan', $html);
+            $this->assertStringNotContainsString('Kompetensi Keahlian', $html);
+            $this->assertStringNotContainsString('Jl. Alamat DB Yang Tidak Boleh Muncul', $html);
+
+            $this->assertStringContainsString('Kelas', $html);
+            $this->assertStringContainsString('Fase', $html);
+            $this->assertStringContainsString('Semester', $html);
+            $this->assertStringContainsString($expectedSemesterLabel, $html);
+            $this->assertStringContainsString('Tahun Ajaran', $html);
+
+            // Kolom Predikat di Nilai Akademik dihapus (4 kolom), Ekstrakurikuler tetap
+            $this->assertStringContainsString('colspan="4"', $html);
+            $this->assertStringNotContainsString('>Predikat<', $html);
+            $this->assertStringNotContainsString('colspan="5"', $html);
+            $this->assertStringContainsString('Keterangan / Predikat', $html);
+
+            // Tanda tangan 2 baris, fallback Garut, tanpa NIP
+            $this->assertStringContainsString('Orang Tua/Wali', $html);
+            $this->assertStringContainsString('Wali Kelas', $html);
+            $this->assertStringContainsString('Garut,', $html);
+            $this->assertStringNotContainsString('Bogor,', $html);
+            $this->assertStringContainsString('Mengetahui,', $html);
+            $this->assertStringContainsString('Kepala Sekolah', $html);
+            $this->assertStringContainsString('colspan="2"', $html);
+            $this->assertStringNotContainsString('NIP.', $html);
+        };
+
+        $renderAndAssert($this->semGanjil, '1 (Ganjil)');
+        $renderAndAssert($semGenap, '2 (Genap)');
+
+        $this->actingAs($this->admin);
+        $response = $this->get(route('rapor.cetak.pemerintah', [
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+        ]));
+        $response->assertOk();
+        $this->assertEquals('application/pdf', $response->headers->get('Content-Type'));
     }
 }
 

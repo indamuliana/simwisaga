@@ -5,24 +5,22 @@
 	<title>Rapor Pemerintah - {{ count($studentsData) === 1 ? ($studentsData[0]['siswa']->nama ?? 'Siswa') : 'Kumpulan Rapor' }}</title>
 	<style>
 		body { font-family: 'Times New Roman', Times, serif; font-size: 9.5pt; line-height: 1.4; color: #000; margin: 0; padding: 0; }
-		.header-kop { text-align: center; border-bottom: 3px double #000; margin-bottom: 16px; padding-bottom: 8px; }
-		.header-kop h1 { margin: 0; font-size: 17pt; text-transform: uppercase; font-weight: 800; }
-		.header-kop h2 { margin: 2px 0; font-size: 13pt; font-weight: 700; }
-		.header-kop p { margin: 0; font-size: 9pt; }
 		
 		.title { text-align: center; font-size: 13.5pt; font-weight: bold; margin-bottom: 16px; text-transform: uppercase; }
 		
-		.info-table { width: 100%; margin-bottom: 16px; font-weight: bold; font-size: 9pt; }
-		.info-table td { padding: 2px; }
+		.info-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-weight: bold; font-size: 9pt; }
+		.info-table td { padding: 2px; vertical-align: top; }
 		
 		.data-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 9pt; }
+		.data-table thead { display: table-header-group; }
+		.data-table tr { page-break-inside: avoid; }
 		.data-table th, .data-table td { border: 1px solid #000; padding: 5px 6px; }
 		.data-table th { background-color: #f1f5f9; text-align: center; font-weight: bold; }
 		
 		.catatan-box { border: 1px solid #000; padding: 10px; min-height: 45px; margin-bottom: 16px; font-size: 9pt; line-height: 1.4; }
 		
-		.signature-table { width: 100%; margin-top: 25px; text-align: center; page-break-inside: avoid; font-size: 9pt; }
-		.signature-table td { width: 33.33%; vertical-align: bottom; height: 95px; }
+		.signature-table { width: 100%; margin-top: 25px; text-align: center; border-collapse: collapse; page-break-inside: avoid; font-size: 9pt; }
+		.signature-table td { vertical-align: top; }
 
 		.page-break { page-break-after: always; }
 	</style>
@@ -43,69 +41,35 @@
 
 		$tingkat = $siswa->rombel?->tingkat ?? 'X';
 		$fase = in_array($tingkat, ['XI', 'XII']) ? 'F' : 'E';
-		$semNama = ucfirst($semester->semester ?? '');
-
-		$kopPath = null;
-		if (!empty($sekolah->kop_surat_path)) {
-			$p1 = public_path('storage/' . $sekolah->kop_surat_path);
-			$p2 = storage_path('app/public/' . $sekolah->kop_surat_path);
-			if (file_exists($p1)) {
-				$kopPath = $p1;
-			} elseif (file_exists($p2)) {
-				$kopPath = $p2;
-			}
-		}
-
-		$logoPath = null;
-		if (!empty($sekolah->logo_sekolah_path)) {
-			$lp1 = public_path('storage/' . $sekolah->logo_sekolah_path);
-			$lp2 = storage_path('app/public/' . $sekolah->logo_sekolah_path);
-			if (file_exists($lp1)) {
-				$logoPath = $lp1;
-			} elseif (file_exists($lp2)) {
-				$logoPath = $lp2;
-			}
-		}
+		$semRaw = strtolower((string) ($semester->semester ?? ''));
+		$semLabel = match ($semRaw) {
+			'ganjil' => '1 (Ganjil)',
+			'genap' => '2 (Genap)',
+			default => $semRaw !== '' ? ucfirst($semRaw) : '-',
+		};
 	@endphp
 
 	<div class="{{ !$loop->last ? 'page-break' : '' }}">
-		<!-- Kop Surat -->
-		@if($kopPath)
-			<div class="header-kop-banner" style="text-align: center; margin-bottom: 12px;">
-				<img src="{{ $kopPath }}" style="width: 100%; height: auto;" alt="Kop Surat">
-			</div>
-		@else
-			<div class="header-kop-fallback" style="text-align: center; border-bottom: 3px double #000; margin-bottom: 12px; padding-bottom: 6px; position: relative;">
-				@if($logoPath)
-					<img src="{{ $logoPath }}" style="height: 65px; position: absolute; left: 15px; top: 0;" alt="Logo">
-				@endif
-				<h2 style="margin: 0; font-size: 11pt; font-weight: 700; text-transform: uppercase;">{{ $sekolah->nama_yayasan ?? 'YAYASAN PRAWITAMA' }}</h2>
-				<h1 style="margin: 2px 0; font-size: 15pt; font-weight: 800; text-transform: uppercase;">{{ $sekolah->nama ?? 'SMK WIKRAMA 1 GARUT' }}</h1>
-				<p style="margin: 0; font-size: 8.5pt; color: #333;">{{ $sekolah->alamat ?? 'Jl. Otto Iskandardinata, Tarogong Kaler, Garut' }}</p>
-				<p style="margin: 0; font-size: 8.5pt; color: #333;">
-					@if(!empty($sekolah->telepon)) Telp. {{ $sekolah->telepon }} | @endif
-					@if(!empty($sekolah->website)) Website: {{ $sekolah->website }} | @endif
-					@if(!empty($sekolah->email)) Email: {{ $sekolah->email }} @endif
-				</p>
-			</div>
-		@endif
-
 		<!-- Judul Resmi Kurikulum Merdeka -->
-		<div class="title">LAPORAN HASIL BELAJAR PESERTA DIDIK</div>
+		<div class="title">LAPORAN HASIL BELAJAR</div>
 
 		<!-- Identitas Siswa -->
 		<table class="info-table">
 			<tr>
-				<td width="18%">Nama</td><td width="2%">:</td><td width="38%">{{ $siswa->nama }}</td>
-				<td width="16%">Kelas</td><td width="2%">:</td><td width="24%">{{ $siswa->rombel->nama ?? '-' }}</td>
+				<td width="14%">Nama</td><td width="2%">:</td><td width="40%">{{ $siswa->nama }}</td>
+				<td width="18%">Kelas</td><td width="2%">:</td><td width="24%">{{ $siswa->rombel->nama ?? '-' }}</td>
 			</tr>
 			<tr>
-				<td>NISN / NIS</td><td>:</td><td>{{ $siswa->nisn ?? '-' }} / {{ $siswa->nipd ?? '-' }}</td>
-				<td>Fase / Semester</td><td>:</td><td>{{ $fase }} / {{ $semNama }}</td>
+				<td>NIS/NISN</td><td>:</td><td>{{ $siswa->nipd ?? '-' }} / {{ $siswa->nisn ?? '-' }}</td>
+				<td>Fase</td><td>:</td><td>{{ $fase }}</td>
 			</tr>
 			<tr>
-				<td>Kompetensi Keahlian</td><td>:</td><td>{{ $siswa->rombel->jurusan->nama ?? '-' }}</td>
-				<td>Tahun Pelajaran</td><td>:</td><td>{{ $semester->tahunAjaran?->nama ?? ($semester->tahun_ajaran->nama ?? '-') }}</td>
+				<td>Sekolah</td><td>:</td><td>SMK Wikrama 1 Garut</td>
+				<td>Semester</td><td>:</td><td>{{ $semLabel }}</td>
+			</tr>
+			<tr>
+				<td>Alamat</td><td>:</td><td>Jl Ottista Desa Pasawahan</td>
+				<td>Tahun Ajaran</td><td>:</td><td>{{ $semester->tahunAjaran?->nama ?? ($semester->tahun_ajaran->nama ?? '-') }}</td>
 			</tr>
 		</table>
 
@@ -114,18 +78,17 @@
 		<table class="data-table">
 			<thead>
 				<tr>
-					<th width="4%">No</th>
-					<th width="28%">Mata Pelajaran</th>
-					<th width="10%">Nilai Akhir</th>
-					<th width="12%">Predikat</th>
-					<th width="46%">Capaian Kompetensi</th>
+					<th width="5%">No</th>
+					<th width="30%">Mata Pelajaran</th>
+					<th width="11%">Nilai Akhir</th>
+					<th width="54%">Capaian Kompetensi</th>
 				</tr>
 			</thead>
 			<tbody>
 				@if($groupedAcademic->isNotEmpty())
 					@foreach($groupedAcademic as $namaKelompok => $items)
 						<tr style="background-color: #f8fafc;">
-							<td colspan="5" style="font-weight: bold; padding: 4px 6px; font-size: 9pt;">
+							<td colspan="4" style="font-weight: bold; padding: 4px 6px; font-size: 9pt;">
 								{{ $namaKelompok }}
 							</td>
 						</tr>
@@ -135,9 +98,6 @@
 								<td style="font-weight: 500;">{{ $row->mapel_nama }}</td>
 								<td style="text-align: center; font-weight: bold; font-size: 10pt;">
 									{{ $row->nilai_akhir !== null ? number_format($row->nilai_akhir, 0) : '-' }}
-								</td>
-								<td style="text-align: center; font-size: 8.5pt; font-weight: bold;">
-									{{ $row->predikat ?? '-' }}
 								</td>
 								<td style="font-size: 8.5pt; line-height: 1.4; color: #1e293b;">
 									@if($row->deskripsi_manual)
@@ -159,7 +119,7 @@
 					@endforeach
 				@else
 					<tr>
-						<td colspan="5" style="text-align: center; color: #64748b; padding: 14px; font-style: italic;">
+						<td colspan="4" style="text-align: center; color: #64748b; padding: 14px; font-style: italic;">
 							Belum ada data nilai akademik untuk semester ini.
 						</td>
 					</tr>
@@ -264,26 +224,25 @@
 		</div>
 		@endif
 
-		<!-- Signatures: Orang Tua, Wali Kelas, Kepala Sekolah -->
+		<!-- Tanda Tangan: 2 Baris -->
 		<table class="signature-table">
 			<tr>
-				<td>
-					Mengetahui,<br>
-					Orang Tua / Wali<br><br><br><br>
+				<td style="width: 50%; text-align: center; vertical-align: top;">
+					&nbsp;<br>
+					Orang Tua/Wali<br><br><br><br><br>
 					<strong>............................................</strong>
 				</td>
-				<td>
-					{{ $sekolah->kabupaten ?: 'Bogor' }}, {{ \Carbon\Carbon::parse($tanggal)->translatedFormat('d F Y') }}<br>
-					Wali Kelas,<br><br><br><br>
+				<td style="width: 50%; text-align: center; vertical-align: top;">
+					{{ $sekolah->kabupaten ?: 'Garut' }}, {{ \Carbon\Carbon::parse($tanggal)->translatedFormat('d F Y') }}<br>
+					Wali Kelas<br><br><br><br><br>
 					<strong>{{ $siswa->rombel?->waliKelas?->nama_lengkap ?? ($siswa->rombel?->waliKelas?->name ?? '............................................') }}</strong>
 				</td>
-				<td>
+			</tr>
+			<tr>
+				<td colspan="2" style="text-align: center; vertical-align: top; padding-top: 22px;">
 					Mengetahui,<br>
-					Kepala Sekolah,<br><br><br><br>
-					<strong>{{ $sekolah->kepala_sekolah_nama ?: ($sekolah->kepala_sekolah ?: '............................................') }}</strong><br>
-					@if($sekolah->kepala_sekolah_nip || $sekolah->nip_kepala_sekolah)
-						<span style="font-size: 8.5pt; color: #475569;">NIP. {{ $sekolah->kepala_sekolah_nip ?: $sekolah->nip_kepala_sekolah }}</span>
-					@endif
+					Kepala Sekolah<br><br><br><br><br>
+					<strong>{{ $sekolah->kepala_sekolah_nama ?: ($sekolah->kepala_sekolah ?: '............................................') }}</strong>
 				</td>
 			</tr>
 		</table>

@@ -149,8 +149,8 @@ class AuditLogikaDanIntegrasiLimaModulTest extends TestCase
 
         $this->assertStringContainsString('Pramuka Wikrama', $htmlPemerintah);
         $this->assertStringContainsString('Sangat Baik - Sangat aktif dalam memimpin regu dan disiplin.', $htmlPemerintah);
-        // Verifikasi empty table row colspan=5
-        $this->assertStringContainsString('colspan="5"', $htmlPemerintah);
+        // Verifikasi empty table row colspan=4
+        $this->assertStringContainsString('colspan="4"', $htmlPemerintah);
     }
 
     public function test_mapel_pilihan_included_in_leger_and_dynamic_weights_fallback(): void
