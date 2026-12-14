@@ -117,7 +117,7 @@ class SeniBudayaService
                     ->map(fn($d) => lcfirst(rtrim(trim($d), '.')))
                     ->all();
 
-                $joined = count($list) > 1 ? implode(' dan ', $list) : ($list[0] ?? '');
+                $joined = $this->joinIndonesianList($list);
                 if ($joined) {
                     $descTinggi = 'Menunjukkan penguasaan yang sangat baik dalam ' . $joined . '.';
                 }
@@ -135,7 +135,7 @@ class SeniBudayaService
                     ->map(fn($d) => lcfirst(rtrim(trim($d), '.')))
                     ->all();
 
-                $joined = count($list) > 1 ? implode(' dan ', $list) : ($list[0] ?? '');
+                $joined = $this->joinIndonesianList($list);
                 if ($joined) {
                     $descRendah = 'Perlu bimbingan lebih lanjut dalam ' . $joined . '.';
                 }
@@ -146,6 +146,26 @@ class SeniBudayaService
             'deskripsi_tertinggi' => $descTinggi,
             'deskripsi_terendah' => $descRendah,
         ];
+    }
+
+    protected function joinIndonesianList(array $items): string
+    {
+        $items = array_values(array_filter($items, fn($v) => $v !== ''));
+        $count = count($items);
+
+        if ($count === 0) {
+            return '';
+        }
+        if ($count === 1) {
+            return $items[0];
+        }
+        if ($count === 2) {
+            return $items[0] . ' dan ' . $items[1];
+        }
+
+        $last = array_pop($items);
+
+        return implode(', ', $items) . ', dan ' . $last;
     }
 
     /**

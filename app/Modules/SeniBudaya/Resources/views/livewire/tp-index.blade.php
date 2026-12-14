@@ -41,6 +41,15 @@
             <button type="button" onclick="this.parentElement.remove()" class="text-emerald-500 hover:text-emerald-700">&times;</button>
         </div>
     @endif
+    @if(session()->has('error'))
+        <div class="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-800 dark:text-rose-200 text-sm flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <span>{{ session('error') }}</span>
+            </div>
+            <button type="button" onclick="this.parentElement.remove()" class="text-rose-500 hover:text-rose-700">&times;</button>
+        </div>
+    @endif
 
     <!-- Filter Cabang, Semester & Alokasi Asesmen -->
     <div class="card p-4 border border-border flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -76,10 +85,26 @@
             </div>
         </div>
 
-        <button wire:click="openCreateModal" class="btn-primary text-sm flex items-center gap-1.5 shrink-0 self-end md:self-auto">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            Tambah TP
-        </button>
+        <div class="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-auto">
+            <button type="button"
+                    wire:click="generateStandardTps(false)"
+                    wire:confirm="Isi/perbarui TP standar Kurikulum Merdeka untuk cabang dan semester terpilih? TP kustom Anda tetap aman."
+                    class="btn-secondary text-xs flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                Isi TP Standar (Cabang Ini)
+            </button>
+            <button type="button"
+                    wire:click="generateStandardTps(true)"
+                    wire:confirm="Sinkronkan TP standar Kurikulum Merdeka untuk SEMUA cabang pada Tahun Ajaran ini (Ganjil & Genap) sekaligus bersihkan TP dummy lama?"
+                    class="btn-secondary text-xs flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                Isi TP Standar (Semua Cabang)
+            </button>
+            <button wire:click="openCreateModal" class="btn-primary text-sm flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                Tambah TP
+            </button>
+        </div>
     </div>
 
     <!-- Tabel Daftar TP -->

@@ -550,10 +550,21 @@ class RaporScoreService
                 default => null,
             };
 
-            // TPs Seni Budaya
+            // TPs Seni Budaya (disaring sesuai periode asesmen rapor dengan fallback ke seluruh TP aktif semester)
             $sbTps = SeniBudayaTp::where('seni_budaya_id', $sbAnggota->seni_budaya_id)
                 ->where('semester_id', $semester->id)
+                ->where('is_active', true)
+                ->forAsesmen($meta['sumatif_label'])
+                ->orderBy('urutan')
                 ->get();
+
+            if ($sbTps->isEmpty()) {
+                $sbTps = SeniBudayaTp::where('seni_budaya_id', $sbAnggota->seni_budaya_id)
+                    ->where('semester_id', $semester->id)
+                    ->where('is_active', true)
+                    ->orderBy('urutan')
+                    ->get();
+            }
 
             $sbTpList = [];
             foreach ($sbTps as $tp) {

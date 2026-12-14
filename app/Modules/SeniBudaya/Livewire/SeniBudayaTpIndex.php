@@ -8,6 +8,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use App\Modules\SeniBudaya\Models\SeniBudaya;
 use App\Modules\SeniBudaya\Models\SeniBudayaTp;
+use App\Modules\SeniBudaya\Services\SeniBudayaTpBankService;
 use App\Modules\Akademik\Models\Semester;
 
 #[Layout('components.layouts.app')]
@@ -99,7 +100,7 @@ class SeniBudayaTpIndex extends Component
 
     public function save()
     {
-        $this->guard($this->editingId ? 'seni_budaya.tp.edit' : 'seni_budaya.tp.tambah');
+        $this->guard('seni_budaya.kelola');
 
         $validated = $this->validate();
 
@@ -131,12 +132,55 @@ class SeniBudayaTpIndex extends Component
 
     public function delete(int $id)
     {
-        $this->guard('seni_budaya.tp.hapus');
+        $this->guard('seni_budaya.kelola');
 
         $tp = SeniBudayaTp::findOrFail($id);
         $code = $tp->kode;
         $tp->delete();
         session()->flash('message', "TP '{$code}' berhasil dihapus.");
+    }
+
+    public function generateStandardTps(bool $allCabangs = false, ?SeniBudayaTpBankService $bankService = null): void
+    {
+        $this->guard('seni_budaya.kelola');
+
+        $service = $bankService ?? app(SeniBudayaTpBankService::class);
+        $semester = $this->selectedSemesterId
+            ? Semester::with('tahunAjaran')->find($this->selectedSemesterId)
+            : Semester::with('tahunAjaran')->where('is_active', true)->first();
+
+        if (!$semester) {
+            session()->flash('error', 'Semester target tidak ditemukan.');
+            return;
+        }
+
+        if ($allCabangs) {
+            $res = $service->syncForTahunAjaran((int) $semester->tahun_ajaran_id, null, true, false);
+            $taNama = $semester->tahunAjaran?->nama ?? '';
+            session()->flash(
+                'message',
+                "TP standar semua cabang TA {$taNama} (Ganjil & Genap) berhasil disinkronkan: {$res['created']} dibuat, {$res['updated']} diperbarui, {$res['cleaned_dummy']} TP dummy dibersihkan."
+            );
+            return;
+        }
+
+        if (!$this->selectedCabangId) {
+            session()->flash('error', 'Pilih cabang Seni Budaya terlebih dahulu.');
+            return;
+        }
+
+        $res = $service->syncForSemester($semester, (int) $this->selectedCabangId, true, false);
+        $cabangNama = SeniBudaya::find($this->selectedCabangId)?->nama ?? 'Cabang';
+
+        if (!empty($res['skipped_cabangs'])) {
+            session()->flash('error', "Cabang '{$cabangNama}' belum memiliki template di bank TP standar.");
+            return;
+        }
+
+        session()->flash(
+            'message',
+            "TP standar cabang {$cabangNama} (" . ucfirst($semester->semester) . ") berhasil disinkronkan: {$res['created']} dibuat, {$res['updated']} diperbarui, {$res['cleaned_dummy']} TP dummy dibersihkan."
+        );
     }
 
     public function render()
