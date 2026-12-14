@@ -15,10 +15,18 @@ use App\Modules\Penilaian\Livewire\MapelPilihanPenilaianIndex;
 use App\Modules\Penilaian\Livewire\MapelPilihanPenilaianInput;
 use App\Modules\Penilaian\Models\MapelPilihanTp;
 use App\Modules\Penilaian\Models\NilaiMapelPilihanAkhir;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanFormatif;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanHarian;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanSumatif;
+use App\Modules\Penilaian\Services\MapelPilihanExcelService;
 use App\Modules\Penilaian\Services\MapelPilihanScoreService;
 use Database\Seeders\RolesSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class MapelPilihanPenilaianTest extends TestCase
@@ -316,5 +324,366 @@ class MapelPilihanPenilaianTest extends TestCase
             'Sangat aktif dan berbakat dalam pembuatan mockup antarmuka mobile.',
             $na->data_9m['9M1']['deskripsi_manual']
         );
+    }
+
+    public function test_export_template_mapil_dinamis_sesuai_tp_nh_sumatif_dan_prefill_nilai_eksisting(): void
+    {
+        $tp1 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 1',
+            'lingkup_materi' => 'UI Mobile',
+            'deskripsi_tp' => 'merancang antarmuka UI mobile',
+            'kode_ah' => 'AH 1',
+            'target_periode' => '9M1',
+            'urutan' => 1,
+        ]);
+
+        $tp2 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 2',
+            'deskripsi_tp' => 'menerapkan navigasi multi-halaman',
+            'kode_ah' => 'AH 2',
+            'target_periode' => '9M1',
+            'urutan' => 2,
+        ]);
+
+        $tp3 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGenap->id,
+            'kode_tp' => 'TP 3',
+            'deskripsi_tp' => 'integrasi REST API mobile',
+            'kode_ah' => 'AH 5',
+            'target_periode' => '9M3',
+            'urutan' => 3,
+        ]);
+
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 1',
+            'nilai' => 88,
+        ]);
+        NilaiMapelPilihanHarian::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'target_periode' => '9M1',
+            'nilai' => 95,
+        ]);
+        NilaiMapelPilihanSumatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 84,
+        ]);
+
+        $excelService = app(MapelPilihanExcelService::class);
+        $siswas = collect([$this->siswa1, $this->siswa2]);
+        $allTps = collect([$tp1, $tp2, $tp3]);
+
+        $cols9M1 = $excelService->getColumnsByScope($allTps, 'periode_aktif', '9M1', $this->semGenap->id);
+        $this->assertEquals(['TP 1', 'TP 2', 'NH 9M1', 'STS 1'], $cols9M1);
+
+        $spreadsheet = $excelService->buildSpreadsheet(
+            $this->mapil,
+            $siswas,
+            $allTps,
+            $cols9M1,
+            [$this->siswa1->id => [$tp1->id => 88]],
+            [$this->siswa1->id => ['9M1' => 95]],
+            [$this->siswa1->id => ['9M1' => 84]],
+            $this->semGenap->id
+        );
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $this->assertEquals('No', $sheet->getCell('A5')->getValue());
+        $this->assertEquals('NISN', $sheet->getCell('B5')->getValue());
+        $this->assertEquals('Nama Siswa', $sheet->getCell('C5')->getValue());
+        $this->assertEquals('Rombel', $sheet->getCell('D5')->getValue());
+        $this->assertEquals('TP 1', $sheet->getCell('E5')->getValue());
+        $this->assertEquals('TP 2', $sheet->getCell('F5')->getValue());
+        $this->assertEquals('NH 9M1', $sheet->getCell('G5')->getValue());
+        $this->assertEquals('STS 1', $sheet->getCell('H5')->getValue());
+
+        $this->assertStringContainsString('merancang antarmuka UI mobile', $sheet->getComment('E5')->getText()->getPlainText());
+        $this->assertStringContainsString('Nilai Harian', $sheet->getComment('G5')->getText()->getPlainText());
+        $this->assertStringContainsString('Sumatif Tengah Semester 1', $sheet->getComment('H5')->getText()->getPlainText());
+
+        // NISN string dan pre-filled untuk siswa1, kosong untuk siswa2
+        $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('B6')->getDataType());
+        $this->assertSame('1112223334', $sheet->getCell('B6')->getValue());
+        $this->assertEquals(88, $sheet->getCell('E6')->getValue());
+        $this->assertSame('', $sheet->getCell('F6')->getValue());
+        $this->assertEquals(95, $sheet->getCell('G6')->getValue());
+        $this->assertEquals(84, $sheet->getCell('H6')->getValue());
+        $this->assertSame('', $sheet->getCell('E7')->getValue());
+
+        // Uji disambiguasi jika kode_tp sama lintas periode
+        $tpDupGenap = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGenap->id,
+            'kode_tp' => 'TP 1',
+            'deskripsi_tp' => 'publish aplikasi ke store',
+            'kode_ah' => 'AH 6',
+            'target_periode' => '9M4',
+            'urutan' => 4,
+        ]);
+        $colsAll = $excelService->getColumnsByScope(collect([$tp1, $tp2, $tp3, $tpDupGenap]), 'semua', null, $this->semGenap->id);
+        $this->assertContains('TP 1 (9M1)', $colsAll);
+        $this->assertContains('TP 1 (9M4)', $colsAll);
+
+        // Uji flow modal Livewire: openImportModal -> setImportPreset -> exportTemplate
+        Livewire::actingAs($this->admin)
+            ->test(MapelPilihanPenilaianInput::class, ['id' => $this->mapil->id])
+            ->call('openImportModal')
+            ->assertSet('showImportModal', true)
+            ->assertSet('importStep', 'select')
+            ->call('setImportPreset', 'semua')
+            ->call('exportTemplate')
+            ->assertHasNoErrors()
+            ->assertFileDownloaded();
+    }
+
+    public function test_import_excel_format_baru_dengan_pratinjau_menimpa_nilai_lama_dan_abaikan_sel_kosong(): void
+    {
+        $tp1 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 1',
+            'deskripsi_tp' => 'merancang antarmuka UI mobile',
+            'kode_ah' => 'AH 1',
+            'target_periode' => '9M1',
+            'urutan' => 1,
+        ]);
+        $tp2 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 2',
+            'deskripsi_tp' => 'menerapkan navigasi multi-halaman',
+            'kode_ah' => 'AH 2',
+            'target_periode' => '9M1',
+            'urutan' => 2,
+        ]);
+
+        // Nilai awal siswa1
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 1',
+            'nilai' => 70,
+        ]);
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp2->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 2',
+            'nilai' => 80,
+        ]);
+        NilaiMapelPilihanHarian::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'target_periode' => '9M1',
+            'nilai' => 90,
+        ]);
+        NilaiMapelPilihanSumatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 85,
+            'sas' => 89,
+        ]);
+
+        $filePath = $this->createTemporaryExcelFile(
+            ['No', 'NISN', 'Nama Siswa', 'Rombel', 'TP 1', 'TP 2', 'NH 9M1', 'STS 1'],
+            [
+                ['1', '1112223334', 'Ahmad Fajar', 'XI RPL 1', '92', '', '96', ''],
+                ['2', '1112223335', 'Dini Lestari', 'XI RPL 1', '84', '120', '100', '88'],
+                ['3', '9999999999', 'Bukan Anggota', 'XI RPL 1', '75', '75', '90', '80'],
+            ]
+        );
+
+        try {
+            $uploadedFile = UploadedFile::fake()->createWithContent('import_mapil.xlsx', file_get_contents($filePath));
+
+            Livewire::actingAs($this->admin)
+                ->test(MapelPilihanPenilaianInput::class, ['id' => $this->mapil->id])
+                ->call('openImportModal')
+                ->set('importFile', $uploadedFile)
+                ->call('uploadAndPreview')
+                ->assertSet('importStep', 'preview')
+                ->assertSet('importPreviewData.valid_count', 2)
+                ->assertSet('importPreviewData.error_count', 1)
+                ->assertSet('importPreviewData.warning_count', 1)
+                ->assertSee('Pratinjau Data Nilai')
+                ->call('executeImport')
+                ->assertHasNoErrors()
+                ->assertSet('showImportModal', false)
+                ->assertSee('Berhasil mengimpor nilai untuk 2 siswa');
+        } finally {
+            @unlink($filePath);
+        }
+
+        // siswa1: TP 1 & NH 9M1 tertimpa, TP 2 & STS 1 & SAS terjaga karena sel kosong
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'nilai' => 92,
+        ]);
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp2->id,
+            'nilai' => 80,
+        ]);
+        $this->assertDatabaseHas('nilai_mapil_harians', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'target_periode' => '9M1',
+            'nilai' => 96,
+        ]);
+        $this->assertDatabaseHas('nilai_mapil_sumatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 85,
+            'sas' => 89,
+        ]);
+
+        // siswa2: TP 1, NH 9M1, STS 1 tersimpan; TP 2 (120) dilewati karena di luar 0-100
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa2->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'nilai' => 84,
+        ]);
+        $this->assertDatabaseMissing('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa2->id,
+            'mapel_pilihan_tp_id' => $tp2->id,
+        ]);
+
+        // Rekap akhir siswa1 terhitung ulang: formatif=(92+80)/2=86, STS=85, NH=96 -> 86*0.5 + 85*0.3 + 96*0.2 = 87.70
+        $na1 = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $this->mapil->id)
+            ->where('siswa_id', $this->siswa1->id)
+            ->where('semester_id', $this->semGanjil->id)
+            ->first();
+        $this->assertNotNull($na1);
+        $this->assertEquals(87.70, $na1->data_9m['9M1']['nilai_akhir']);
+    }
+
+    public function test_import_excel_tetap_kompatibel_dengan_format_legacy_ah(): void
+    {
+        $tp1 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 1',
+            'deskripsi_tp' => 'merancang antarmuka UI mobile',
+            'kode_ah' => 'AH 1',
+            'target_periode' => '9M1',
+            'urutan' => 1,
+        ]);
+        $tp2 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 2',
+            'deskripsi_tp' => 'menerapkan navigasi multi-halaman',
+            'kode_ah' => 'AH 2',
+            'target_periode' => '9M1',
+            'urutan' => 2,
+        ]);
+
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 1',
+            'nilai' => 65,
+        ]);
+
+        $filePath = $this->createTemporaryExcelFile(
+            ['No', 'NISN', 'Nama Siswa', 'Rombel', 'AH 1', 'AH 2', 'STS 1'],
+            [
+                ['1', '1112223334', 'Ahmad Fajar', 'XI RPL 1', '90', '80', '86'],
+            ]
+        );
+
+        try {
+            $uploadedFile = UploadedFile::fake()->createWithContent('legacy_mapil.xlsx', file_get_contents($filePath));
+
+            Livewire::actingAs($this->admin)
+                ->test(MapelPilihanPenilaianInput::class, ['id' => $this->mapil->id])
+                ->call('openImportModal')
+                ->set('importFile', $uploadedFile)
+                ->call('uploadAndPreview')
+                ->assertSet('importStep', 'preview')
+                ->assertSet('importPreviewData.valid_count', 1)
+                ->call('executeImport')
+                ->assertHasNoErrors();
+        } finally {
+            @unlink($filePath);
+        }
+
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp1->id,
+            'nilai' => 90,
+        ]);
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tp2->id,
+            'nilai' => 80,
+        ]);
+        $this->assertDatabaseHas('nilai_mapil_sumatifs', [
+            'mapel_pilihan_id' => $this->mapil->id,
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 86,
+        ]);
+
+        $na = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $this->mapil->id)
+            ->where('siswa_id', $this->siswa1->id)
+            ->where('semester_id', $this->semGanjil->id)
+            ->first();
+        $this->assertNotNull($na);
+        $this->assertEquals(88.30, $na->data_9m['9M1']['nilai_akhir']);
+    }
+
+    private function createTemporaryExcelFile(array $headers, array $rows): string
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $colIdx = 1;
+        foreach ($headers as $h) {
+            $sheet->setCellValue([$colIdx++, 5], $h);
+        }
+
+        $rowIdx = 6;
+        foreach ($rows as $rowData) {
+            $colIdx = 1;
+            foreach ($rowData as $val) {
+                $sheet->setCellValueExplicit([$colIdx++, $rowIdx], (string) $val, DataType::TYPE_STRING);
+            }
+            $rowIdx++;
+        }
+
+        $tmpBase = tempnam(sys_get_temp_dir(), 'mapil_test_');
+        $filePath = $tmpBase . '.xlsx';
+        @unlink($tmpBase);
+
+        $writer = new Xlsx($spreadsheet);
+        $writer->save($filePath);
+
+        return $filePath;
     }
 }

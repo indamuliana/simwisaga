@@ -62,12 +62,13 @@
         </div>
         <div class="card p-4 border border-border flex items-center gap-2">
             <div class="space-y-1 w-full text-xs">
-                <p class="text-text-secondary font-medium uppercase tracking-wider text-[11px]">Distribusi Predikat</p>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">A: {{ $countA }}</span>
-                    <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-bold">B: {{ $countB }}</span>
-                    <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">C: {{ $countC }}</span>
-                    <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 font-bold">D: {{ $countD }}</span>
+                <p class="text-text-secondary font-medium uppercase tracking-wider text-[11px]">Distribusi 7 Predikat</p>
+                <div class="flex items-center gap-1 flex-wrap">
+                    @foreach(\App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::predikatOptions() as $pName => $pMeta)
+                        <span class="px-1.5 py-0.5 rounded font-bold {{ $pMeta['badge_class'] }}" title="{{ $pName }}">
+                            {{ $pMeta['short'] }}: {{ $predikatCounts[$pName] ?? 0 }}
+                        </span>
+                    @endforeach
                 </div>
             </div>
         </div>
@@ -105,10 +106,9 @@
             <label class="block text-[11px] font-semibold text-text-secondary mb-1">Predikat</label>
             <select wire:model.live="filterPredikat" class="select w-full text-xs">
                 <option value="all">Semua Predikat</option>
-                <option value="A">Sangat Baik (A)</option>
-                <option value="B">Baik (B)</option>
-                <option value="C">Cukup (C)</option>
-                <option value="D">Kurang (D)</option>
+                @foreach(\App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::PREDIKAT_LIST as $pOpt)
+                    <option value="{{ $pOpt }}">{{ $pOpt }}</option>
+                @endforeach
             </select>
         </div>
         <div>
@@ -165,29 +165,69 @@
                                 {{ $r->persentase_kehadiran }}%
                             </span>
                         </td>
-                        <td class="p-3 text-center font-mono">{{ $r->sts_1 ?? '-' }}</td>
-                        <td class="p-3 text-center font-mono">{{ $r->sas ?? '-' }}</td>
-                        <td class="p-3 text-center font-mono">{{ $r->sts_2 ?? '-' }}</td>
-                        <td class="p-3 text-center font-mono">{{ $r->sat ?? '-' }}</td>
+                        @php
+                            $evals = $r->evaluations ?? [];
+                            $sts1Pred = $evals['STS 1']['nilai_huruf'] ?? null;
+                            $sasPred = $evals['SAS']['nilai_huruf'] ?? null;
+                            $sts2Pred = $evals['STS 2']['nilai_huruf'] ?? null;
+                            $satPred = $evals['SAT']['nilai_huruf'] ?? null;
+                            $normMainPred = \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::normalizePredikat($r->nilai_huruf);
+                        @endphp
+                        <td class="p-3 text-center">
+                            @if($sts1Pred)
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold {{ \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($sts1Pred) }}">
+                                    {{ $sts1Pred }}
+                                </span>
+                                @if($r->sts_1 !== null)
+                                    <div class="text-[10px] font-mono text-text-secondary mt-0.5">{{ $r->sts_1 }}</div>
+                                @endif
+                            @else
+                                <span class="font-mono">{{ $r->sts_1 ?? '-' }}</span>
+                            @endif
+                        </td>
+                        <td class="p-3 text-center">
+                            @if($sasPred)
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold {{ \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($sasPred) }}">
+                                    {{ $sasPred }}
+                                </span>
+                                @if($r->sas !== null)
+                                    <div class="text-[10px] font-mono text-text-secondary mt-0.5">{{ $r->sas }}</div>
+                                @endif
+                            @else
+                                <span class="font-mono">{{ $r->sas ?? '-' }}</span>
+                            @endif
+                        </td>
+                        <td class="p-3 text-center">
+                            @if($sts2Pred)
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold {{ \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($sts2Pred) }}">
+                                    {{ $sts2Pred }}
+                                </span>
+                                @if($r->sts_2 !== null)
+                                    <div class="text-[10px] font-mono text-text-secondary mt-0.5">{{ $r->sts_2 }}</div>
+                                @endif
+                            @else
+                                <span class="font-mono">{{ $r->sts_2 ?? '-' }}</span>
+                            @endif
+                        </td>
+                        <td class="p-3 text-center">
+                            @if($satPred)
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold {{ \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($satPred) }}">
+                                    {{ $satPred }}
+                                </span>
+                                @if($r->sat !== null)
+                                    <div class="text-[10px] font-mono text-text-secondary mt-0.5">{{ $r->sat }}</div>
+                                @endif
+                            @else
+                                <span class="font-mono">{{ $r->sat ?? '-' }}</span>
+                            @endif
+                        </td>
                         <td class="p-3 text-center font-mono font-bold text-sm text-text-main">
                             {{ $r->nilai_angka ?? '-' }}
                         </td>
                         <td class="p-3 text-center">
-                            @if($r->nilai_huruf === 'Sangat Baik' || $r->nilai_huruf === 'A')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                    Sangat Baik
-                                </span>
-                            @elseif($r->nilai_huruf === 'Baik' || $r->nilai_huruf === 'B')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                    Baik
-                                </span>
-                            @elseif($r->nilai_huruf === 'Cukup' || $r->nilai_huruf === 'C')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                    Cukup
-                                </span>
-                            @elseif($r->nilai_huruf === 'Kurang' || $r->nilai_huruf === 'D')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
-                                    Kurang
+                            @if($normMainPred || $r->nilai_huruf)
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold {{ \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($r->nilai_huruf) }}">
+                                    {{ $normMainPred ?? $r->nilai_huruf }}
                                 </span>
                             @else
                                 <span class="text-text-secondary">-</span>

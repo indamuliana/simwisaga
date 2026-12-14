@@ -32,11 +32,11 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
-            <button wire:click="exportTemplate" type="button" class="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition shadow-2xs">
+            <button wire:click="openImportModal" type="button" class="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition shadow-2xs cursor-pointer">
                 <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                 Download Format Excel
             </button>
-            <button wire:click="$set('showImportModal', true)" type="button" class="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition shadow-2xs">
+            <button wire:click="openImportModal" type="button" class="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition shadow-2xs cursor-pointer">
                 <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12"></path></svg>
                 Import Nilai Excel
             </button>
@@ -726,40 +726,261 @@
         </div>
     @endif
 
-    <!-- MODAL IMPORT EXCEL -->
+    <!-- MODAL TERPADU DOWNLOAD FORMAT & IMPORT EXCEL -->
     @if($showImportModal)
-        <div class="fixed inset-0 z-50 overflow-y-auto bg-black/50 flex items-center justify-center p-4">
-            <div class="bg-surface rounded-xl shadow-xl border border-border w-full max-w-md p-5 space-y-4">
-                <div class="flex items-center justify-between pb-2 border-b border-border">
-                    <h3 class="text-sm font-bold text-text-main">Import Nilai dari File Excel</h3>
-                    <button wire:click="$set('showImportModal', false)" type="button" class="text-text-secondary hover:text-text-main">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                    </button>
-                </div>
+        <div class="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-mapil-excel-title" role="dialog" aria-modal="true">
+            <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity" wire:click="closeImportModal"></div>
 
-                <div class="space-y-3 text-xs">
-                    <p class="text-text-secondary">
-                        Unggah file Excel yang telah diisi sesuai format template nilai Mapel Pilihan.
-                    </p>
+            <div class="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
+                <div class="relative transform overflow-hidden rounded-2xl bg-surface border border-border text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-2xl text-text-main" @click.stop>
 
-                    <div>
-                        <label class="block text-[11px] font-bold text-text-secondary mb-1">Pilih File Excel (.xlsx / .xls)</label>
-                        <input type="file" wire:model="importFile" accept=".xlsx,.xls" class="file-input">
-                        @error('importFile') <span class="text-[10px] text-rose-500 mt-1 block">{{ $message }}</span> @enderror
+                    <!-- Modal Header -->
+                    <div class="flex items-center justify-between px-6 py-4 border-b border-border bg-surface-hover/50">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
+                                <svg class="w-5 h-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                            </div>
+                            <div>
+                                <h3 class="text-base font-bold text-text-main" id="modal-mapil-excel-title">
+                                    {{ $importStep === 'select' ? 'Download Format & Import Nilai Excel' : 'Pratinjau & Konfirmasi Import' }}
+                                </h3>
+                                <p class="text-xs text-text-secondary mt-0.5">
+                                    Mapil: <span class="font-semibold text-text-main">{{ $mapelPilihan->nama }} ({{ $mapelPilihan->kode }})</span>
+                                    &bull; KKM: <span class="font-semibold text-text-main">{{ $kkm }}</span>
+                                    &bull; {{ count($siswas) }} Siswa Terdaftar
+                                </p>
+                            </div>
+                        </div>
+                        <button type="button" wire:click="closeImportModal" class="text-text-muted hover:text-text-main p-1.5 rounded-lg hover:bg-surface transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
                     </div>
 
-                    <div wire:loading wire:target="importFile" class="text-xs text-primary font-medium">
-                        Memproses file...
-                    </div>
-                </div>
+                    @if($importStep === 'select')
+                        <!-- LANGKAH 1: PILIH KOLOM, UNDUH FORMAT PRE-FILLED & UNGGAH -->
+                        <div class="p-6 space-y-5 text-sm max-h-[72vh] overflow-y-auto">
+                            <div class="p-4 bg-surface-hover/40 border border-border rounded-xl">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <label class="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                                        Pilih Kolom Nilai TP, NH &amp; Sumatif
+                                    </label>
+                                    <div class="inline-flex flex-wrap gap-1 text-[11px]">
+                                        <button type="button" wire:click="setImportPreset('periode_aktif')" class="px-2 py-0.5 rounded bg-primary/10 text-primary font-semibold border border-primary/30 hover:bg-primary hover:text-white transition-colors">
+                                            Periode Aktif ({{ $activePeriode }})
+                                        </button>
+                                        <button type="button" wire:click="setImportPreset('ganjil')" class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200 border border-blue-200 dark:border-blue-800 hover:bg-blue-600 hover:text-white transition-colors">
+                                            Ganjil Saja
+                                        </button>
+                                        <button type="button" wire:click="setImportPreset('genap')" class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-600 hover:text-white transition-colors">
+                                            Genap Saja
+                                        </button>
+                                        <button type="button" wire:click="setImportPreset('semua')" class="px-2 py-0.5 rounded bg-surface border border-border hover:bg-primary hover:text-white transition-colors">
+                                            Semua Periode
+                                        </button>
+                                        <button type="button" wire:click="setImportPreset('reset')" class="px-2 py-0.5 rounded bg-surface border border-border hover:bg-rose-500 hover:text-white transition-colors">
+                                            Kosongkan
+                                        </button>
+                                    </div>
+                                </div>
 
-                <div class="flex items-center justify-end gap-2 pt-2 border-t border-border">
-                    <button wire:click="$set('showImportModal', false)" type="button" class="py-2 px-4 text-xs font-semibold rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition">
-                        Batal
-                    </button>
-                    <button wire:click="importNilai" wire:loading.attr="disabled" type="button" class="py-2 px-4 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 transition shadow-2xs">
-                        Import Nilai
-                    </button>
+                                @if(empty($allTps) || count($allTps) === 0)
+                                    <div class="p-3 mb-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-lg text-xs text-amber-900 dark:text-amber-200">
+                                        <div class="font-bold mb-0.5">Belum Ada Tujuan Pembelajaran (TP)</div>
+                                        <div>Buat TP terlebih dahulu pada tab <strong>Tujuan Pembelajaran (TP)</strong> agar kolom TP muncul di template. Sementara ini Anda tetap bisa mengunduh kolom NH dan Sumatif.</div>
+                                    </div>
+                                @endif
+
+                                <div class="space-y-2.5 text-xs">
+                                    @foreach($importColumnGroups as $pKey => $pCfg)
+                                        <div class="p-2.5 rounded-lg border border-border/80 bg-surface">
+                                            <div class="flex items-center justify-between mb-1.5">
+                                                <span class="text-[11px] font-bold text-text-main flex items-center gap-1.5">
+                                                    <span class="w-2 h-2 rounded-full {{ $pCfg['semester'] === 'ganjil' ? 'bg-blue-600' : 'bg-emerald-600' }}"></span>
+                                                    <span>{{ $pCfg['label'] }}</span>
+                                                </span>
+                                                <span class="text-[10px] text-text-muted font-mono">{{ count($pCfg['tps']) }} TP</span>
+                                            </div>
+
+                                            <div class="flex flex-wrap gap-1.5">
+                                                @forelse($pCfg['tps'] as $tp)
+                                                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer font-mono text-xs transition-colors {{ in_array($tp['column_key'], $importSelectedColumns, true) ? 'bg-primary/10 border-primary text-primary font-bold' : 'bg-surface border-border text-text-muted hover:bg-surface-hover' }}"
+                                                           title="{{ $tp['kode_tp'] }}: {{ $tp['deskripsi_tp'] }}">
+                                                        <input type="checkbox" wire:model.live="importSelectedColumns" value="{{ $tp['column_key'] }}" class="rounded text-primary focus:ring-primary w-3.5 h-3.5">
+                                                        <span>{{ $tp['column_key'] }}</span>
+                                                    </label>
+                                                @empty
+                                                    <span class="text-[11px] text-text-muted italic py-0.5">Belum ada TP untuk {{ $pKey }}</span>
+                                                @endforelse
+
+                                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer font-mono text-xs transition-colors {{ in_array($pCfg['nh_key'], $importSelectedColumns, true) ? 'bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 font-bold' : 'bg-surface border-border text-text-muted hover:bg-surface-hover' }}"
+                                                       title="Nilai Harian (NH) periode {{ $pKey }} (Default: 100)">
+                                                    <input type="checkbox" wire:model.live="importSelectedColumns" value="{{ $pCfg['nh_key'] }}" class="rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5">
+                                                    <span>{{ $pCfg['nh_key'] }}</span>
+                                                </label>
+
+                                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border cursor-pointer font-mono text-xs transition-colors {{ in_array($pCfg['sumatif_key'], $importSelectedColumns, true) ? 'bg-purple-50 border-purple-400 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200 font-bold' : 'bg-surface border-border text-text-muted hover:bg-surface-hover' }}"
+                                                       title="Sumatif: {{ $pCfg['sumatif_key'] }}">
+                                                    <input type="checkbox" wire:model.live="importSelectedColumns" value="{{ $pCfg['sumatif_key'] }}" class="rounded text-purple-600 focus:ring-purple-500 w-3.5 h-3.5">
+                                                    <span>{{ $pCfg['sumatif_key'] }}</span>
+                                                </label>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+
+                                @error('importSelectedColumns')
+                                    <div class="mt-2 text-rose-500 text-xs font-semibold">{{ $message }}</div>
+                                @enderror
+
+                                <div class="mt-3 pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <span class="text-[11px] text-text-muted">Template otomatis memuat nilai yang sudah tersimpan di sistem.</span>
+                                    <button type="button" wire:click="exportTemplate" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 shadow-xs transition-colors shrink-0 cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                        <span>Unduh Template Excel</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload Berkas Excel -->
+                            <div class="p-4 bg-surface-hover/40 border border-border rounded-xl">
+                                <label class="text-xs font-bold uppercase tracking-wider text-text-secondary block mb-2">
+                                    Unggah Berkas Nilai (.xlsx / .xls)
+                                </label>
+
+                                <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-dashed border-border rounded-xl hover:border-primary/50 transition-colors bg-surface">
+                                    <div class="space-y-1 text-center">
+                                        <svg class="mx-auto h-9 w-9 text-text-muted" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                        <div class="flex text-xs text-text-secondary justify-center items-center gap-1">
+                                            <label for="mapil-import-file-input" class="relative cursor-pointer rounded-md font-bold text-primary hover:text-primary-hover focus-within:outline-none">
+                                                <span>Pilih berkas Excel</span>
+                                                <input id="mapil-import-file-input" type="file" wire:model="importFile" accept=".xlsx,.xls" class="sr-only">
+                                            </label>
+                                        </div>
+                                        <p class="text-[10px] text-text-muted">Mendukung format baru (TP/NH/Sumatif) maupun format lama (AH 1–8), maks. 10 MB.</p>
+                                    </div>
+                                </div>
+
+                                <div class="mt-2">
+                                    <div wire:loading wire:target="importFile" class="text-xs text-primary font-semibold flex items-center gap-1.5">
+                                        <span>Mengunggah berkas...</span>
+                                    </div>
+                                    @if($importFile && !$errors->has('importFile'))
+                                        <div wire:loading.remove wire:target="importFile" class="text-xs text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5 mt-1">
+                                            <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                            <span>Berkas terpilih: <strong>{{ $importFile->getClientOriginalName() }}</strong></span>
+                                        </div>
+                                    @endif
+                                    @error('importFile')
+                                        <div class="text-xs text-rose-500 font-semibold mt-1">{{ $message }}</div>
+                                    @enderror
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="px-6 py-4 bg-surface-hover/50 border-t border-border flex items-center justify-end gap-3">
+                            <button type="button" wire:click="closeImportModal" class="py-2 px-4 text-xs font-semibold rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition">Batal</button>
+                            <button type="button" wire:click="uploadAndPreview" wire:loading.attr="disabled" class="py-2 px-5 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 transition shadow-2xs inline-flex items-center gap-1.5 cursor-pointer">
+                                <span>Cek &amp; Pratinjau Nilai</span>
+                            </button>
+                        </div>
+                    @endif
+
+                    @if($importStep === 'preview' && $importPreviewData)
+                        <!-- LANGKAH 2: PRATINJAU VALIDASI & KONFIRMASI -->
+                        <div class="p-6 space-y-4 text-sm max-h-[70vh] overflow-y-auto">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl text-center">
+                                    <div class="text-2xl font-bold text-blue-900 dark:text-blue-100 font-mono">{{ $importPreviewData['total_rows'] }}</div>
+                                    <div class="text-xs text-blue-700 dark:text-blue-300">Total Baris Siswa</div>
+                                </div>
+                                <div class="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl text-center">
+                                    <div class="text-2xl font-bold text-emerald-800 dark:text-emerald-200 font-mono">{{ $importPreviewData['valid_count'] }}</div>
+                                    <div class="text-xs text-emerald-700 dark:text-emerald-300">Siswa Siap Diimpor</div>
+                                </div>
+                                <div class="p-3 {{ $importPreviewData['error_count'] > 0 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900' : 'bg-surface-hover/50 border-border' }} border rounded-xl text-center">
+                                    <div class="text-2xl font-bold {{ $importPreviewData['error_count'] > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-text-muted' }} font-mono">{{ $importPreviewData['error_count'] }}</div>
+                                    <div class="text-xs {{ $importPreviewData['error_count'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-text-muted' }}">Baris Dilewati (Error)</div>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-1.5 p-2.5 bg-surface-hover/50 rounded-lg text-xs">
+                                <span class="font-bold text-text-secondary">Kolom Nilai Terdeteksi:</span>
+                                @foreach($importPreviewData['detected_columns'] as $col)
+                                    <span class="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono font-bold">{{ $col }}</span>
+                                @endforeach
+                            </div>
+
+                            @if(!empty($importPreviewData['errors']))
+                                <div class="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl text-xs text-rose-800 dark:text-rose-300">
+                                    <div class="font-bold mb-1">Daftar Peringatan / Baris Dilewati:</div>
+                                    <ul class="list-disc pl-5 space-y-0.5 max-h-28 overflow-y-auto text-[11px]">
+                                        @foreach($importPreviewData['errors'] as $err)
+                                            <li>{{ $err }}</li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
+
+                            @if(!empty($importPreviewData['warnings']))
+                                <div class="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl text-xs text-amber-800 dark:text-amber-300">
+                                    <div class="font-bold mb-1">Catatan Nilai Tertentu Dilewati:</div>
+                                    <ul class="list-disc pl-5 space-y-0.5 max-h-24 overflow-y-auto text-[11px]">
+                                        @foreach($importPreviewData['warnings'] as $warn)
+                                            <li>{{ $warn }}</li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
+
+                            <div class="border border-border rounded-xl overflow-hidden">
+                                <div class="px-3 py-2 bg-surface-hover/80 text-xs font-bold text-text-secondary border-b border-border flex justify-between items-center">
+                                    <span>Pratinjau Data Nilai (Menampilkan s.d 8 siswa pertama):</span>
+                                    <span class="text-[11px] font-normal text-text-muted">Total {{ count($importPreviewData['valid_rows']) }} siswa siap disimpan</span>
+                                </div>
+                                <div class="overflow-x-auto max-h-60">
+                                    <table class="w-full text-xs text-left">
+                                        <thead class="bg-surface-hover text-text-secondary sticky top-0">
+                                            <tr>
+                                                <th class="p-2 border-b border-border">NISN</th>
+                                                <th class="p-2 border-b border-border">Nama Siswa</th>
+                                                <th class="p-2 border-b border-border">Rombel</th>
+                                                @foreach($importPreviewData['detected_columns'] as $col)
+                                                    <th class="p-2 border-b border-border text-center font-mono">{{ $col }}</th>
+                                                @endforeach
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border">
+                                            @foreach(array_slice($importPreviewData['valid_rows'], 0, 8) as $row)
+                                                <tr class="hover:bg-surface-hover/40">
+                                                    <td class="p-2 font-mono text-text-muted">{{ $row['nis'] }}</td>
+                                                    <td class="p-2 font-semibold text-text-main whitespace-nowrap">{{ $row['nama'] }}</td>
+                                                    <td class="p-2">
+                                                        <span class="px-1.5 py-0.5 rounded bg-surface border border-border text-[10px]">{{ $row['rombel_nama'] }}</span>
+                                                    </td>
+                                                    @foreach($importPreviewData['detected_columns'] as $col)
+                                                        <td class="p-2 text-center font-mono font-bold {{ isset($row['scores'][$col]) && $row['scores'][$col] < $kkm ? 'text-rose-600 dark:text-rose-400' : 'text-text-main' }}">
+                                                            {{ $row['scores'][$col] ?? '-' }}
+                                                        </td>
+                                                    @endforeach
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="px-6 py-4 bg-surface-hover/50 border-t border-border flex items-center justify-between">
+                            <button type="button" wire:click="cancelPreview" class="py-2 px-4 text-xs font-semibold rounded-lg border border-border bg-surface text-text-main hover:bg-surface-variant transition">
+                                Ganti Berkas / Kembali
+                            </button>
+                            <button type="button" wire:click="executeImport" wire:loading.attr="disabled" class="py-2 px-5 text-xs font-bold rounded-lg bg-primary text-white hover:bg-primary/90 transition shadow-2xs cursor-pointer">
+                                Simpan Nilai Sekarang ({{ $importPreviewData['valid_count'] }} Siswa)
+                            </button>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>

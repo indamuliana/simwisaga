@@ -8,6 +8,7 @@ use Livewire\Attributes\Layout;
 use App\Modules\Ekstrakurikuler\Models\Ekstrakurikuler;
 use App\Modules\Ekstrakurikuler\Models\EkstrakurikulerAnggota;
 use App\Modules\Ekstrakurikuler\Services\EkskulExcelService;
+use App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Models\Rombel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -116,16 +117,25 @@ class EkstrakurikulerRekap extends Component
         $row = 5;
         $no = 1;
         foreach ($items as $item) {
+            $evals = $item->evaluations ?? [];
+            $formatPeriod = function (?string $periodKey, $rawScore) use ($evals) {
+                $pred = $evals[$periodKey]['nilai_huruf'] ?? null;
+                if ($pred && $rawScore !== null) {
+                    return "{$pred} ({$rawScore})";
+                }
+                return $pred ?? ($rawScore ?? '-');
+            };
+
             $sheet->setCellValue('A' . $row, $no++);
             $sheet->setCellValueExplicit('B' . $row, (string) ($item->siswa?->nisn ?? '-'), DataType::TYPE_STRING);
             $sheet->setCellValue('C' . $row, $item->siswa?->nama ?? '-');
             $sheet->setCellValue('D' . $row, $item->siswa?->rombel?->nama ?? '-');
             $sheet->setCellValue('E' . $row, $item->ekstrakurikuler?->nama ?? '-');
             $sheet->setCellValue('F' . $row, $item->persentase_kehadiran . '%');
-            $sheet->setCellValue('G' . $row, $item->sts_1 ?? '-');
-            $sheet->setCellValue('H' . $row, $item->sas ?? '-');
-            $sheet->setCellValue('I' . $row, $item->sts_2 ?? '-');
-            $sheet->setCellValue('J' . $row, $item->sat ?? '-');
+            $sheet->setCellValue('G' . $row, $formatPeriod('STS 1', $item->sts_1));
+            $sheet->setCellValue('H' . $row, $formatPeriod('SAS', $item->sas));
+            $sheet->setCellValue('I' . $row, $formatPeriod('STS 2', $item->sts_2));
+            $sheet->setCellValue('J' . $row, $formatPeriod('SAT', $item->sat));
             $sheet->setCellValue('K' . $row, $item->nilai_angka ?? '-');
             $sheet->setCellValue('L' . $row, $item->nilai_huruf ?? '-');
             $sheet->setCellValue('M' . $row, $item->deskripsi ?? '-');
@@ -172,14 +182,17 @@ class EkstrakurikulerRekap extends Component
         }
 
         if ($this->filterPredikat !== 'all') {
-            if ($this->filterPredikat === 'A') {
-                $query->where(fn($q) => $q->where('nilai_huruf', 'Sangat Baik')->orWhere('nilai_huruf', 'A'));
-            } elseif ($this->filterPredikat === 'B') {
-                $query->where(fn($q) => $q->where('nilai_huruf', 'Baik')->orWhere('nilai_huruf', 'B'));
-            } elseif ($this->filterPredikat === 'C') {
-                $query->where(fn($q) => $q->where('nilai_huruf', 'Cukup')->orWhere('nilai_huruf', 'C'));
-            } elseif ($this->filterPredikat === 'D') {
-                $query->where(fn($q) => $q->where('nilai_huruf', 'Kurang')->orWhere('nilai_huruf', 'D'));
+            $normTarget = EkstrakurikulerService::normalizePredikat($this->filterPredikat);
+            if ($normTarget === 'Sangat Baik') {
+                $query->whereIn('nilai_huruf', ['Sangat Baik', 'A']);
+            } elseif ($normTarget === 'Baik') {
+                $query->whereIn('nilai_huruf', ['Baik', 'B']);
+            } elseif ($normTarget === 'Cukup') {
+                $query->whereIn('nilai_huruf', ['Cukup', 'C']);
+            } elseif ($normTarget === 'Kurang Baik') {
+                $query->whereIn('nilai_huruf', ['Kurang Baik', 'Kurang', 'D']);
+            } elseif ($normTarget) {
+                $query->where('nilai_huruf', $normTarget);
             }
         }
 
@@ -196,10 +209,13 @@ class EkstrakurikulerRekap extends Component
         $avgScore = $allMembers->whereNotNull('nilai_angka')->avg('nilai_angka');
         $avgAttendance = $allMembers->avg('persentase_kehadiran');
 
-        $countA = $allMembers->filter(fn($m) => $m->nilai_huruf === 'Sangat Baik' || $m->nilai_huruf === 'A')->count();
-        $countB = $allMembers->filter(fn($m) => $m->nilai_huruf === 'Baik' || $m->nilai_huruf === 'B')->count();
-        $countC = $allMembers->filter(fn($m) => $m->nilai_huruf === 'Cukup' || $m->nilai_huruf === 'C')->count();
-        $countD = $allMembers->filter(fn($m) => $m->nilai_huruf === 'Kurang' || $m->nilai_huruf === 'D')->count();
+        $predikatCounts = array_fill_keys(EkstrakurikulerService::PREDIKAT_LIST, 0);
+        foreach ($allMembers as $m) {
+            $norm = EkstrakurikulerService::normalizePredikat($m->nilai_huruf);
+            if ($norm && isset($predikatCounts[$norm])) {
+                $predikatCounts[$norm]++;
+            }
+        }
 
         $rekapList = $query->paginate(20);
 
@@ -211,10 +227,11 @@ class EkstrakurikulerRekap extends Component
             'totalMembers' => $totalMembers,
             'avgScore' => $avgScore ? round($avgScore, 1) : '-',
             'avgAttendance' => $avgAttendance ? round($avgAttendance, 1) : 0,
-            'countA' => $countA,
-            'countB' => $countB,
-            'countC' => $countC,
-            'countD' => $countD,
+            'predikatCounts' => $predikatCounts,
+            'countA' => $predikatCounts['Sangat Baik'],
+            'countB' => $predikatCounts['Baik'],
+            'countC' => $predikatCounts['Cukup'],
+            'countD' => $predikatCounts['Kurang Baik'] + $predikatCounts['Sangat Kurang'],
         ]);
     }
 }

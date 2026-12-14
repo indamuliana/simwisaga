@@ -6,6 +6,7 @@ use App\Core\Concerns\GuardsPermission;
 use Livewire\Component;
 use App\Modules\Ekstrakurikuler\Models\Ekstrakurikuler;
 use App\Modules\Ekstrakurikuler\Models\EkstrakurikulerAnggota;
+use App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Akademik\Models\Semester;
 use Livewire\Attributes\Layout;
@@ -101,13 +102,15 @@ class EkstrakurikulerInput extends Component
         foreach ($this->anggotaData as $siswaId => $data) {
             $angka = $data['nilai_angka'];
             
-            // Konversi Angka ke Huruf
+            // Konversi Angka ke 7 Predikat via service
             $huruf = null;
             if ($angka !== null && $angka !== '') {
-                if ($angka >= 90) $huruf = 'Sangat Baik';
-                elseif ($angka >= 80) $huruf = 'Baik';
-                elseif ($angka >= 70) $huruf = 'Cukup';
-                else $huruf = 'Kurang';
+                $huruf = app(EkstrakurikulerService::class)->resolvePredikatFromScore(
+                    (float) $angka,
+                    (int) ($this->ekskul->threshold_a ?? 90),
+                    (int) ($this->ekskul->threshold_b ?? 80),
+                    (int) ($this->ekskul->threshold_c ?? 70)
+                );
             }
 
             EkstrakurikulerAnggota::where('ekstrakurikuler_id', $this->ekskul_id)

@@ -55,7 +55,8 @@
                         $ekskul = $ea->ekstrakurikuler;
                         $sem = $ea->semester;
                         $nilai = $ea->nilai_angka;
-                        $predikat = $ea->nilai_huruf ?: ($ea->predikat ?: ($nilai ? ($nilai >= 85 ? 'A (Sangat Baik)' : ($nilai >= 75 ? 'B (Baik)' : 'C (Cukup)')) : 'Aktif'));
+                        $predikat = $ea->nilai_huruf ?: ($ea->predikat ?: ($nilai !== null ? app(\App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::class)->resolvePredikatFromScore((float) $nilai) : 'Aktif'));
+                        $badgeClass = \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($predikat);
                         $persenHadir = $ea->persentase_kehadiran !== null ? (float) $ea->persentase_kehadiran : ($ea->total_pertemuan > 0 ? round(($ea->total_hadir / $ea->total_pertemuan) * 100, 1) : null);
                     @endphp
                     <div class="rounded-2xl border border-border bg-surface-raised p-5 hover:border-primary/40 transition-all space-y-4 shadow-xs">
@@ -82,7 +83,7 @@
                                 <span class="text-[10px] uppercase font-bold text-text-muted block">Capaian Nilai</span>
                                 <div class="flex items-center gap-1.5 justify-end mt-1">
                                     <span class="text-lg font-black text-primary font-mono">{{ $nilai !== null ? $nilai : '-' }}</span>
-                                    <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-black {{ str_contains($predikat, 'A') ? 'bg-emerald-500/10 text-emerald-600' : 'bg-blue-500/10 text-blue-600' }}">
+                                    <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-black {{ $badgeClass }}">
                                         {{ $predikat }}
                                     </span>
                                 </div>

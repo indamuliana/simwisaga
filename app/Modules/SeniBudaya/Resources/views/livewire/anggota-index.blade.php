@@ -258,6 +258,9 @@
                             <li>Isi kolom "Cabang Seni Budaya" sesuai nama/kode pada Sheet Referensi.</li>
                             <li>Unggah kembali file tersebut di bawah ini.</li>
                         </ol>
+                        <p class="pt-1 border-t border-blue-200 dark:border-blue-800">
+                            Atau <a href="{{ route('ekskul.anggota') }}" class="underline font-bold">gunakan Import Master Gabungan</a> di modul UPD untuk upload CSV UPD + Seni Budaya + Mapel Pilihan sekaligus.
+                        </p>
                     </div>
 
                     <div>

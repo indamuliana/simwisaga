@@ -184,20 +184,20 @@ class EkskulExcelService
                 continue;
             }
 
-            // Cek jika allowTransfer = true dan ekskul ini bertipe pilihan, apakah siswa sudah punya ekskul pilihan lain
+            // Cek jika allowTransfer = true dan ekskul ini bertipe pilihan, cek batas maksimal 2 UPD pilihan
             if ($allowTransfer && !$ekskul->is_wajib) {
-                $otherChoice = EkstrakurikulerAnggota::where('siswa_id', $siswa->id)
+                $otherChoices = EkstrakurikulerAnggota::with('ekstrakurikuler')
+                    ->where('siswa_id', $siswa->id)
                     ->where('semester_id', $semesterId)
                     ->where('status_keanggotaan', 'aktif')
                     ->whereHas('ekstrakurikuler', fn($q) => $q->where('is_wajib', false))
-                    ->first();
+                    ->get();
 
-                if ($otherChoice) {
-                    // Tandai ekskul lama sebagai 'pindah'
-                    $oldName = $otherChoice->ekstrakurikuler?->nama ?? 'sebelumnya';
-                    $otherChoice->update([
+                if ($otherChoices->count() >= EkstrakurikulerService::MAX_CHOICE_UPDS) {
+                    $oldestChoice = $otherChoices->first();
+                    $oldestChoice->update([
                         'status_keanggotaan' => 'pindah',
-                        'catatan_pindah' => "Pindah ke {$ekskul->nama} pada periode ini"
+                        'catatan_pindah' => "Pindah ke {$ekskul->nama} pada periode ini (batas maks. " . EkstrakurikulerService::MAX_CHOICE_UPDS . " UPD pilihan)"
                     ]);
                     $transferCount++;
                 }
@@ -400,8 +400,10 @@ class EkskulExcelService
         $seenNis = [];
         $validCount = 0;
         $newCount = 0;
+        $secondCount = 0;
         $transferCount = 0;
         $alreadyCount = 0;
+        $limitCount = 0;
         $errorCount = 0;
 
         for ($rowNum = 5; $rowNum <= $highestRow; $rowNum++) {
@@ -475,10 +477,10 @@ class EkskulExcelService
                 continue;
             }
 
-            // Cek keanggotaan UPD pilihan yang sedang aktif
+            // Cek keanggotaan UPD pilihan yang sedang aktif (maksimal 2 UPD pilihan aktif per siswa)
             $choiceMemberships = $activeChoiceMemberships->get($siswa->id, collect());
             $currentInTarget = $choiceMemberships->firstWhere('ekstrakurikuler_id', $targetEkskul->id);
-            $currentOtherChoice = $choiceMemberships->firstWhere('ekstrakurikuler_id', '!=', $targetEkskul->id);
+            $otherChoices = $choiceMemberships->where('ekstrakurikuler_id', '!=', $targetEkskul->id)->values();
 
             if ($currentInTarget) {
                 $rows[] = [
@@ -497,8 +499,8 @@ class EkskulExcelService
                 ];
                 $alreadyCount++;
                 $validCount++;
-            } elseif ($currentOtherChoice) {
-                $oldName = $currentOtherChoice->ekstrakurikuler?->nama ?? 'UPD Lain';
+            } elseif ($otherChoices->count() >= EkstrakurikulerService::MAX_CHOICE_UPDS) {
+                $oldNames = $otherChoices->map(fn($m) => $m->ekstrakurikuler?->nama ?? 'UPD Lain')->implode(', ');
                 $rows[] = [
                     'row_num' => $rowNum,
                     'nis' => $rawNis,
@@ -506,14 +508,33 @@ class EkskulExcelService
                     'siswa_id' => $siswa->id,
                     'nama_db' => $siswa->nama,
                     'rombel' => $siswa->rombel?->nama ?? '-',
-                    'status' => 'transfer',
-                    'badge_type' => 'amber',
-                    'label' => "Mutasi dari {$oldName}",
+                    'status' => 'limit_reached',
+                    'badge_type' => 'rose',
+                    'label' => "Batas maks. " . EkstrakurikulerService::MAX_CHOICE_UPDS . " UPD pilihan tercapai ({$oldNames}) — Mutasi manual jika ingin pindah",
+                    'is_valid' => false,
+                    'old_anggota_id' => null,
+                    'old_ekskul_name' => $oldNames,
+                ];
+                $limitCount++;
+                $errorCount++;
+            } elseif ($otherChoices->count() === 1) {
+                $firstOther = $otherChoices->first();
+                $oldName = $firstOther->ekstrakurikuler?->nama ?? 'UPD Lain';
+                $rows[] = [
+                    'row_num' => $rowNum,
+                    'nis' => $rawNis,
+                    'nama_excel' => $rawNama,
+                    'siswa_id' => $siswa->id,
+                    'nama_db' => $siswa->nama,
+                    'rombel' => $siswa->rombel?->nama ?? '-',
+                    'status' => 'new_second',
+                    'badge_type' => 'indigo',
+                    'label' => "Tambah UPD ke-2 (Tetap aktif di {$oldName})",
                     'is_valid' => true,
-                    'old_anggota_id' => $currentOtherChoice->id,
+                    'old_anggota_id' => null,
                     'old_ekskul_name' => $oldName,
                 ];
-                $transferCount++;
+                $secondCount++;
                 $validCount++;
             } else {
                 $rows[] = [
@@ -525,7 +546,7 @@ class EkskulExcelService
                     'rombel' => $siswa->rombel?->nama ?? '-',
                     'status' => 'new',
                     'badge_type' => 'blue',
-                    'label' => 'Siswa Baru',
+                    'label' => 'Siswa Baru (UPD ke-1)',
                     'is_valid' => true,
                     'old_anggota_id' => null,
                     'old_ekskul_name' => null,
@@ -541,8 +562,10 @@ class EkskulExcelService
             'total_rows' => count($rows),
             'valid_count' => $validCount,
             'new_count' => $newCount,
+            'second_count' => $secondCount,
             'transfer_count' => $transferCount,
             'already_count' => $alreadyCount,
+            'limit_count' => $limitCount,
             'error_count' => $errorCount,
             'rows' => $rows,
         ];
@@ -561,29 +584,38 @@ class EkskulExcelService
         return \Illuminate\Support\Facades\DB::transaction(function () use ($validRows, $targetEkskul, $semesterId) {
             $successCount = 0;
             $newCount = 0;
+            $secondCount = 0;
             $transferCount = 0;
+            $skippedLimitCount = 0;
 
             foreach ($validRows as $row) {
                 if (!$row['is_valid'] || empty($row['siswa_id'])) {
                     continue;
                 }
 
-                $siswaId = $row['siswa_id'];
-                $status = $row['status'];
+                $siswaId = (int) $row['siswa_id'];
+                $status = $row['status'] ?? 'new';
 
-                if ($status === 'transfer' && !empty($row['old_anggota_id'])) {
-                    // Update keanggotaan lama menjadi pindah
-                    EkstrakurikulerAnggota::where('id', $row['old_anggota_id'])
-                        ->update([
-                            'status_keanggotaan' => 'pindah',
-                            'catatan_pindah' => "Mutasi via Import ke UPD {$targetEkskul->nama}",
-                        ]);
-                    $transferCount++;
+                // Re-check batas maksimal 2 UPD pilihan aktif di database agar konsisten saat transaksi
+                $otherActiveCount = EkstrakurikulerAnggota::where('siswa_id', $siswaId)
+                    ->where('semester_id', $semesterId)
+                    ->where('status_keanggotaan', 'aktif')
+                    ->where('ekstrakurikuler_id', '!=', $targetEkskul->id)
+                    ->whereHas('ekstrakurikuler', fn($q) => $q->where('is_wajib', false))
+                    ->count();
+
+                if ($otherActiveCount >= EkstrakurikulerService::MAX_CHOICE_UPDS) {
+                    $skippedLimitCount++;
+                    continue;
+                }
+
+                if ($status === 'new_second') {
+                    $secondCount++;
                 } elseif ($status === 'new') {
                     $newCount++;
                 }
 
-                // Daftarkan aktif di target UPD
+                // Daftarkan aktif di target UPD (tanpa memutasi UPD pilihan ke-1)
                 $anggota = EkstrakurikulerAnggota::firstOrCreate(
                     [
                         'ekstrakurikuler_id' => $targetEkskul->id,
@@ -608,7 +640,9 @@ class EkskulExcelService
                 'success' => true,
                 'total_processed' => $successCount,
                 'new_count' => $newCount,
+                'second_count' => $secondCount,
                 'transfer_count' => $transferCount,
+                'skipped_limit_count' => $skippedLimitCount,
                 'target_ekskul_nama' => $targetEkskul->nama,
             ];
         });

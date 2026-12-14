@@ -55,7 +55,9 @@ class SeniBudayaExcelService
         $sheet->getRowDimension(4)->setRowHeight(25);
 
         // Ambil Data Siswa
-        $query = Siswa::with('rombel')->where('status', 'aktif');
+        $query = Siswa::with('rombel')
+            ->where('is_active', true)
+            ->where(fn($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
         if ($rombelId) {
             $query->where('rombel_id', $rombelId);
         }

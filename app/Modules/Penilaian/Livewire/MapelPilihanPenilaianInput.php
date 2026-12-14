@@ -14,17 +14,13 @@ use App\Modules\Penilaian\Models\NilaiMapelPilihanAkhir;
 use App\Modules\Penilaian\Models\NilaiMapelPilihanFormatif;
 use App\Modules\Penilaian\Models\NilaiMapelPilihanHarian;
 use App\Modules\Penilaian\Models\NilaiMapelPilihanSumatif;
+use App\Modules\Penilaian\Services\MapelPilihanExcelService;
 use App\Modules\Penilaian\Services\MapelPilihanScoreService;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 #[Layout('components.layouts.app')]
@@ -77,9 +73,12 @@ class MapelPilihanPenilaianInput extends Component
     public string $tempDeskripsiManual9M = '';
     public string $autoDeskripsiInfo9M = '';
 
-    // Import Excel State
+    // Import & Export Excel State
     public bool $showImportModal = false;
+    public string $importStep = 'select'; // 'select' | 'preview'
+    public array $importSelectedColumns = [];
     public $importFile = null;
+    public ?array $importPreviewData = null;
 
     public function mount(int $id): void
     {
@@ -122,6 +121,12 @@ class MapelPilihanPenilaianInput extends Component
         }
 
         $this->loadNilai();
+        $this->importSelectedColumns = app(MapelPilihanExcelService::class)->getColumnsByScope(
+            collect($this->allTps),
+            'periode_aktif',
+            $this->activePeriode,
+            $this->semGenapId
+        );
     }
 
     public function loadSemesters(): void
@@ -622,151 +627,151 @@ class MapelPilihanPenilaianInput extends Component
         session()->flash('status', 'Catatan deskripsi rapor berhasil disimpan.');
     }
 
-    public function exportTemplate(): StreamedResponse
+    public function openImportModal(): void
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Nilai Mapil');
+        $this->importStep = 'select';
+        $this->importFile = null;
+        $this->importPreviewData = null;
+        $this->resetErrorBag();
 
-        // Header Title
-        $sheet->setCellValue('A1', 'FORMAT IMPORT NILAI MAPEL PILIHAN');
-        $sheet->setCellValue('A2', 'Mapel Pilihan: ' . $this->mapelPilihan->nama . ' (' . $this->mapelPilihan->kode . ')');
-        $sheet->setCellValue('A3', 'KKM: ' . ($this->mapelPilihan->kkm_default ?? 75));
+        $this->importSelectedColumns = app(MapelPilihanExcelService::class)->getColumnsByScope(
+            collect($this->allTps),
+            'periode_aktif',
+            $this->activePeriode,
+            $this->semGenapId
+        );
 
-        // Table Columns
-        $columns = [
-            'No', 'NISN', 'Nama Siswa', 'Rombel',
-            'AH 1', 'AH 2', 'STS 1', 'AH 3', 'AH 4', 'SAS',
-            'AH 5', 'AH 6', 'STS 2', 'AH 7', 'AH 8', 'SAT'
-        ];
-
-        $colChar = 'A';
-        foreach ($columns as $col) {
-            $sheet->setCellValue($colChar . '5', $col);
-            $sheet->getColumnDimension($colChar)->setAutoSize(true);
-            $colChar++;
-        }
-
-        $sheet->getStyle('A5:P5')->applyFromArray([
-            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-            'fill' => [
-                'fillType' => Fill::FILL_SOLID,
-                'startColor' => ['rgb' => '1E293B'],
-            ],
-            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
-        ]);
-
-        $rowNum = 6;
-        $no = 1;
-        foreach ($this->siswas as $siswa) {
-            $sheet->setCellValue('A' . $rowNum, $no++);
-            $sheet->setCellValueExplicit('B' . $rowNum, $siswa->nisn ?: $siswa->nipd ?: '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-            $sheet->setCellValue('C' . $rowNum, $siswa->nama);
-            $sheet->setCellValue('D' . $rowNum, $siswa->rombel?->nama ?? '-');
-
-            // Formatif values
-            $sheet->setCellValue('E' . $rowNum, $this->ahData[$siswa->id]['AH 1'] ?? '');
-            $sheet->setCellValue('F' . $rowNum, $this->ahData[$siswa->id]['AH 2'] ?? '');
-            $sheet->setCellValue('G' . $rowNum, $this->sumatifDataGanjil[$siswa->id]['sts'] ?? '');
-            $sheet->setCellValue('H' . $rowNum, $this->ahData[$siswa->id]['AH 3'] ?? '');
-            $sheet->setCellValue('I' . $rowNum, $this->ahData[$siswa->id]['AH 4'] ?? '');
-            $sheet->setCellValue('J' . $rowNum, $this->sumatifDataGanjil[$siswa->id]['sas'] ?? '');
-
-            $sheet->setCellValue('K' . $rowNum, $this->ahData[$siswa->id]['AH 5'] ?? '');
-            $sheet->setCellValue('L' . $rowNum, $this->ahData[$siswa->id]['AH 6'] ?? '');
-            $sheet->setCellValue('M' . $rowNum, $this->sumatifDataGenap[$siswa->id]['sts'] ?? '');
-            $sheet->setCellValue('N' . $rowNum, $this->ahData[$siswa->id]['AH 7'] ?? '');
-            $sheet->setCellValue('O' . $rowNum, $this->ahData[$siswa->id]['AH 8'] ?? '');
-            $sheet->setCellValue('P' . $rowNum, $this->sumatifDataGenap[$siswa->id]['sas'] ?? '');
-
-            $rowNum++;
-        }
-
-        $cleanKode = preg_replace('/[^A-Za-z0-9_-]/', '_', $this->mapelPilihan->kode);
-        $fileName = 'Format_Nilai_Mapil_' . $cleanKode . '.xlsx';
-
-        return response()->streamDownload(function () use ($spreadsheet) {
-            $writer = new Xlsx($spreadsheet);
-            $writer->save('php://output');
-        }, $fileName);
+        $this->showImportModal = true;
     }
 
-    public function importNilai(): void
+    public function closeImportModal(): void
+    {
+        $this->showImportModal = false;
+        $this->importStep = 'select';
+        $this->importFile = null;
+        $this->importPreviewData = null;
+        $this->resetErrorBag();
+    }
+
+    public function setImportPreset(string $preset): void
+    {
+        if ($preset === 'reset') {
+            $this->importSelectedColumns = [];
+            return;
+        }
+
+        $scope = in_array($preset, ['periode_aktif', 'ganjil', 'genap', 'semua'], true) ? $preset : 'semua';
+        $this->importSelectedColumns = app(MapelPilihanExcelService::class)->getColumnsByScope(
+            collect($this->allTps),
+            $scope,
+            $this->activePeriode,
+            $this->semGenapId
+        );
+    }
+
+    public function exportTemplate(): ?StreamedResponse
+    {
+        if (empty($this->importSelectedColumns)) {
+            $this->addError('importSelectedColumns', 'Pilih minimal satu kolom nilai asesmen untuk membuat template.');
+            return null;
+        }
+
+        $savedNhData = [];
+        $nhRecords = NilaiMapelPilihanHarian::where('mapel_pilihan_id', $this->mapel_pilihan_id)
+            ->whereIn('siswa_id', collect($this->siswas)->pluck('id')->all())
+            ->get();
+        foreach ($nhRecords as $nh) {
+            if ($nh->nilai !== null) {
+                $savedNhData[$nh->siswa_id][$nh->target_periode] = (float) $nh->nilai;
+            }
+        }
+
+        return app(MapelPilihanExcelService::class)->downloadResponse(
+            $this->mapelPilihan,
+            collect($this->siswas),
+            collect($this->allTps),
+            $this->importSelectedColumns,
+            $this->tpScores,
+            $savedNhData,
+            $this->sumatifData,
+            $this->semGenapId
+        );
+    }
+
+    public function uploadAndPreview(): void
     {
         $this->guard('penilaian.tambah');
 
         $this->validate([
-            'importFile' => 'required|file|mimes:xlsx,xls|max:5120',
+            'importFile' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240'],
+        ], [
+            'importFile.required' => 'Pilih berkas Excel (.xlsx / .xls) terlebih dahulu.',
+            'importFile.mimes' => 'Format berkas harus berupa Excel (.xlsx atau .xls).',
+            'importFile.max' => 'Ukuran berkas maksimal adalah 10 MB.',
         ]);
 
-        $filePath = $this->importFile->getRealPath();
-        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($filePath);
-        $sheet = $spreadsheet->getActiveSheet();
-        $rows = $sheet->toArray();
+        $realPath = $this->importFile->getRealPath();
+        $ext = strtolower($this->importFile->getClientOriginalExtension() ?: 'xlsx');
+        $ext = in_array($ext, ['xlsx', 'xls'], true) ? $ext : 'xlsx';
 
-        // Cari header row
-        $headerRowIndex = null;
-        foreach ($rows as $idx => $r) {
-            if (isset($r[1]) && (str_contains(strtoupper($r[1]), 'NISN') || str_contains(strtoupper($r[2] ?? ''), 'NAMA'))) {
-                $headerRowIndex = $idx;
-                break;
-            }
+        $tmpBase = tempnam(sys_get_temp_dir(), 'siraga_mapil_import_');
+        $cleanTempPath = $tmpBase . '.' . $ext;
+        @unlink($tmpBase);
+        copy($realPath, $cleanTempPath);
+
+        try {
+            $preview = app(MapelPilihanExcelService::class)->validateAndParse(
+                $cleanTempPath,
+                $this->mapelPilihan,
+                collect($this->siswas),
+                collect($this->allTps),
+                $this->importSelectedColumns,
+                $this->activePeriode,
+                $this->semGenapId
+            );
+        } finally {
+            @unlink($cleanTempPath);
         }
 
-        if ($headerRowIndex === null) {
-            session()->flash('error', 'Format file tidak sesuai. Header NISN/Nama tidak ditemukan.');
+        if (!$preview['success'] && empty($preview['valid_rows'])) {
+            $this->addError('importFile', $preview['errors'][0] ?? 'Gagal memproses berkas Excel.');
             return;
         }
 
-        $importedCount = 0;
-        for ($i = $headerRowIndex + 1; $i < count($rows); $i++) {
-            $r = $rows[$i];
-            $nisn = trim((string) ($r[1] ?? ''));
-            $nama = trim((string) ($r[2] ?? ''));
+        $this->importPreviewData = $preview;
+        $this->importStep = 'preview';
+    }
 
-            if (!$nisn && !$nama) continue;
+    public function cancelPreview(): void
+    {
+        $this->importStep = 'select';
+        $this->importFile = null;
+        $this->importPreviewData = null;
+        $this->resetErrorBag('importFile');
+    }
 
-            $siswa = collect($this->siswas)->first(function ($s) use ($nisn, $nama) {
-                if ($nisn && ($s->nisn === $nisn || $s->nipd === $nisn)) return true;
-                return strtolower($s->nama) === strtolower($nama);
-            });
+    public function executeImport(): void
+    {
+        $this->guard('penilaian.tambah');
 
-            if (!$siswa) continue;
-
-            $sId = $siswa->id;
-
-            // Formatif AH 1..8
-            $ahCols = [
-                'AH 1' => $r[4] ?? null,
-                'AH 2' => $r[5] ?? null,
-                'AH 3' => $r[7] ?? null,
-                'AH 4' => $r[8] ?? null,
-                'AH 5' => $r[10] ?? null,
-                'AH 6' => $r[11] ?? null,
-                'AH 7' => $r[13] ?? null,
-                'AH 8' => $r[14] ?? null,
-            ];
-
-            foreach ($ahCols as $ahCode => $val) {
-                if ($val !== null && $val !== '' && is_numeric($val)) {
-                    $this->ahData[$sId][$ahCode] = (float) $val;
-                }
-            }
-
-            // Sumatifs
-            if (isset($r[6]) && is_numeric($r[6])) $this->sumatifDataGanjil[$sId]['sts'] = (float) $r[6];
-            if (isset($r[9]) && is_numeric($r[9])) $this->sumatifDataGanjil[$sId]['sas'] = (float) $r[9];
-            if (isset($r[12]) && is_numeric($r[12])) $this->sumatifDataGenap[$sId]['sts'] = (float) $r[12];
-            if (isset($r[15]) && is_numeric($r[15])) $this->sumatifDataGenap[$sId]['sas'] = (float) $r[15];
-
-            $importedCount++;
+        if (empty($this->importPreviewData['valid_rows'])) {
+            $this->addError('importFile', 'Tidak ada baris data nilai yang valid untuk disimpan.');
+            return;
         }
 
-        $this->saveNilai();
-        $this->showImportModal = false;
-        $this->reset('importFile');
+        $result = app(MapelPilihanExcelService::class)->commitImport(
+            $this->importPreviewData['valid_rows'],
+            $this->importPreviewData['column_metas'] ?? [],
+            $this->mapelPilihan,
+            collect($this->allTps),
+            $this->semGanjilId,
+            $this->semGenapId
+        );
 
-        session()->flash('status', "Berhasil mengimpor nilai untuk {$importedCount} siswa.");
+        $this->loadNilai();
+        $this->closeImportModal();
+
+        session()->flash('status', "Berhasil mengimpor nilai untuk {$result['imported_students']} siswa ({$result['updated_cells']} sel nilai diperbarui).");
     }
 
     public function render()
@@ -779,6 +784,7 @@ class MapelPilihanPenilaianInput extends Component
             'kkm' => $kkm,
             'isGenap' => $isGenap,
             'currSemObj' => $currSemObj,
+            'importColumnGroups' => app(MapelPilihanExcelService::class)->getColumnGroups(collect($this->allTps), $this->semGenapId),
         ]);
     }
 }

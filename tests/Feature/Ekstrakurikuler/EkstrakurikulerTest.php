@@ -17,7 +17,12 @@ use App\Modules\Ekstrakurikuler\Models\EkskulPresensi;
 use App\Modules\Ekstrakurikuler\Models\EkskulPresensiDetail;
 use App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService;
 use App\Modules\Ekstrakurikuler\Services\EkskulExcelService;
+use App\Modules\Ekstrakurikuler\Services\UpdSenbudMasterImportService;
+use App\Modules\Akademik\Models\MapelPilihan;
+use App\Modules\Akademik\Models\MapelPilihanAnggota;
 use App\Modules\Kesiswaan\Models\Siswa;
+use App\Modules\SeniBudaya\Models\SeniBudaya;
+use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use Database\Seeders\AkademikInitialSeeder;
 use Database\Seeders\ProgramInitialSeeder;
 use Database\Seeders\RolesSeeder;
@@ -275,26 +280,40 @@ class EkstrakurikulerTest extends TestCase
             'status_keanggotaan' => 'aktif',
         ]);
 
-        // Asesmen SAS = 95.00
-        // Bobot: 30% Presensi (80 * 0.3 = 24) + 70% Asesmen (95 * 0.7 = 66.5) = 90.5
-        // Ambang A >= 90 => Predikat 'Sangat Baik'
-        $gradeA = $service->calculateFinalGrade($anggota, 'SAS', 95.00);
-        $this->assertEquals(90.50, $gradeA['nilai_angka']);
-        $this->assertEquals('Sangat Baik', $gradeA['nilai_huruf']);
+        // 1. 80*0.3 + 95*0.7 = 90.5 => Sangat Baik (>= 90)
+        $gradeSB = $service->calculateFinalGrade($anggota, 'SAS', 95.00);
+        $this->assertEquals(90.50, $gradeSB['nilai_angka']);
+        $this->assertEquals('Sangat Baik', $gradeSB['nilai_huruf']);
 
-        // Asesmen SAS = 80.00
-        // (80 * 0.3 = 24) + (80 * 0.7 = 56) = 80.0
-        // Ambang B >= 80 => Predikat 'Baik'
+        // 2. 80*0.3 + 90*0.7 = 87.0 => Baik Sekali (85..89.99)
+        $gradeBS = $service->calculateFinalGrade($anggota, 'SAS', 90.00);
+        $this->assertEquals(87.00, $gradeBS['nilai_angka']);
+        $this->assertEquals('Baik Sekali', $gradeBS['nilai_huruf']);
+
+        // 3. 80*0.3 + 80*0.7 = 80.0 => Baik (80..84.99)
         $gradeB = $service->calculateFinalGrade($anggota, 'SAS', 80.00);
         $this->assertEquals(80.00, $gradeB['nilai_angka']);
         $this->assertEquals('Baik', $gradeB['nilai_huruf']);
 
-        // Asesmen SAS = 65.00
-        // (80 * 0.3 = 24) + (65 * 0.7 = 45.5) = 69.5
-        // Ambang C >= 70, maka 69.5 < 70 => Predikat 'Kurang' (D)
-        $gradeD = $service->calculateFinalGrade($anggota, 'SAS', 65.00);
-        $this->assertEquals(69.50, $gradeD['nilai_angka']);
-        $this->assertEquals('Kurang', $gradeD['nilai_huruf']);
+        // 4. 80*0.3 + 75*0.7 = 76.5 => Cukup Baik (75..79.99)
+        $gradeCB = $service->calculateFinalGrade($anggota, 'SAS', 75.00);
+        $this->assertEquals(76.50, $gradeCB['nilai_angka']);
+        $this->assertEquals('Cukup Baik', $gradeCB['nilai_huruf']);
+
+        // 5. 80*0.3 + 68*0.7 = 71.6 => Cukup (70..74.99)
+        $gradeC = $service->calculateFinalGrade($anggota, 'SAS', 68.00);
+        $this->assertEquals(71.60, $gradeC['nilai_angka']);
+        $this->assertEquals('Cukup', $gradeC['nilai_huruf']);
+
+        // 6. 80*0.3 + 55*0.7 = 62.5 => Kurang Baik (60..69.99)
+        $gradeKB = $service->calculateFinalGrade($anggota, 'SAS', 55.00);
+        $this->assertEquals(62.50, $gradeKB['nilai_angka']);
+        $this->assertEquals('Kurang Baik', $gradeKB['nilai_huruf']);
+
+        // 7. 80*0.3 + 45*0.7 = 55.5 => Sangat Kurang (< 60)
+        $gradeSK = $service->calculateFinalGrade($anggota, 'SAS', 45.00);
+        $this->assertEquals(55.50, $gradeSK['nilai_angka']);
+        $this->assertEquals('Sangat Kurang', $gradeSK['nilai_huruf']);
     }
 
     public function test_livewire_penilaian_saves_and_syncs_to_rapor_columns(): void
@@ -514,25 +533,44 @@ class EkstrakurikulerTest extends TestCase
         $excelService->generateTemplateForEkskul($this->pramuka->id);
     }
 
-    public function test_preview_and_commit_import_per_ekskul_with_auto_mutation(): void
+    public function test_preview_and_commit_import_per_ekskul_supports_two_choice_upds_and_enforces_limit(): void
     {
         $excelService = app(EkskulExcelService::class);
 
         $pmr = Ekstrakurikuler::create([
-            'nama' => 'PMR (Palang Merah Remaja)',
+            'nama' => 'PMR',
+            'is_active' => true,
+            'is_wajib' => false,
+        ]);
+        $basket = Ekstrakurikuler::create([
+            'nama' => 'Basket',
             'is_active' => true,
             'is_wajib' => false,
         ]);
 
-        // Siswa X1 awalnya aktif di Futsal
-        $futsalAnggota = EkstrakurikulerAnggota::create([
+        // Siswa X1 awalnya aktif di 1 UPD pilihan (Futsal) -> boleh tambah PMR sebagai UPD ke-2 tanpa mutasi
+        $futsalAnggotaX1 = EkstrakurikulerAnggota::create([
             'ekstrakurikuler_id' => $this->futsal->id,
             'siswa_id' => $this->siswaX1->id,
             'semester_id' => $this->semester->id,
             'status_keanggotaan' => 'aktif',
         ]);
 
-        // Siswa X2 belum punya UPD pilihan apapun
+        // Siswa XI sudah aktif di 2 UPD pilihan (Futsal + Basket) -> harus ditolak saat import ke PMR
+        EkstrakurikulerAnggota::create([
+            'ekstrakurikuler_id' => $this->futsal->id,
+            'siswa_id' => $this->siswaXI->id,
+            'semester_id' => $this->semester->id,
+            'status_keanggotaan' => 'aktif',
+        ]);
+        EkstrakurikulerAnggota::create([
+            'ekstrakurikuler_id' => $basket->id,
+            'siswa_id' => $this->siswaXI->id,
+            'semester_id' => $this->semester->id,
+            'status_keanggotaan' => 'aktif',
+        ]);
+
+        // Siswa X2 belum punya UPD pilihan apapun -> new (UPD ke-1)
 
         // Buat temporary Excel file untuk import ke PMR
         $tempSpreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
@@ -540,17 +578,17 @@ class EkstrakurikulerTest extends TestCase
         $tempSheet->setCellValue('A4', 'NIS');
         $tempSheet->setCellValue('B4', 'Nama Siswa');
 
-        // Baris 5: Siswa X1 (NIS 1021001) - Harus terdeteksi MUTASI dari Futsal
-        $tempSheet->setCellValue('A5', '1021001');
+        $tempSheet->setCellValue('A5', '1021001'); // X1 -> new_second
         $tempSheet->setCellValue('B5', 'Ahmad Siswa X-1');
 
-        // Baris 6: Siswa X2 (NIS 1021002) - Harus terdeteksi SISWA BARU
-        $tempSheet->setCellValue('A6', '1021002');
+        $tempSheet->setCellValue('A6', '1021002'); // X2 -> new
         $tempSheet->setCellValue('B6', 'Budi Siswa X-2');
 
-        // Baris 7: NIS Palsu 9999999 - Harus terdeteksi ERROR
-        $tempSheet->setCellValue('A7', '9999999');
-        $tempSheet->setCellValue('B7', 'Siswa Palsu');
+        $tempSheet->setCellValue('A7', '1020003'); // XI -> limit_reached
+        $tempSheet->setCellValue('B7', 'Citra Siswa XI');
+
+        $tempSheet->setCellValue('A8', '9999999'); // error
+        $tempSheet->setCellValue('B8', 'Siswa Palsu');
 
         $tempPath = tempnam(sys_get_temp_dir(), 'test_import_') . '.xlsx';
         $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($tempSpreadsheet);
@@ -559,16 +597,19 @@ class EkstrakurikulerTest extends TestCase
         // 1. Preview
         $preview = $excelService->previewImportPerEkskul($tempPath, $pmr->id, $this->semester->id);
 
-        $this->assertEquals(3, $preview['total_rows']);
+        $this->assertEquals(4, $preview['total_rows']);
         $this->assertEquals(2, $preview['valid_count']);
         $this->assertEquals(1, $preview['new_count']);
-        $this->assertEquals(1, $preview['transfer_count']);
-        $this->assertEquals(1, $preview['error_count']);
+        $this->assertEquals(1, $preview['second_count']);
+        $this->assertEquals(1, $preview['limit_count']);
+        $this->assertEquals(2, $preview['error_count']);
 
         $rowsByNis = collect($preview['rows'])->keyBy('nis');
-        $this->assertEquals('transfer', $rowsByNis['1021001']['status']);
-        $this->assertStringContainsString('Mutasi dari Futsal', $rowsByNis['1021001']['label']);
+        $this->assertEquals('new_second', $rowsByNis['1021001']['status']);
+        $this->assertStringContainsString('Tambah UPD ke-2', $rowsByNis['1021001']['label']);
         $this->assertEquals('new', $rowsByNis['1021002']['status']);
+        $this->assertEquals('limit_reached', $rowsByNis['1020003']['status']);
+        $this->assertFalse($rowsByNis['1020003']['is_valid']);
         $this->assertEquals('error', $rowsByNis['9999999']['status']);
 
         // 2. Commit
@@ -576,24 +617,29 @@ class EkstrakurikulerTest extends TestCase
         $this->assertTrue($commitResult['success']);
         $this->assertEquals(2, $commitResult['total_processed']);
         $this->assertEquals(1, $commitResult['new_count']);
-        $this->assertEquals(1, $commitResult['transfer_count']);
+        $this->assertEquals(1, $commitResult['second_count']);
 
         // Verifikasi di Database:
-        // Siswa X1 harus aktif di PMR
+        // Siswa X1 aktif di PMR DAN tetap aktif di Futsal (tidak dimutasi)
         $this->assertDatabaseHas('ekstrakurikuler_anggotas', [
             'ekstrakurikuler_id' => $pmr->id,
             'siswa_id' => $this->siswaX1->id,
             'status_keanggotaan' => 'aktif',
         ]);
-        // Keanggotaan lama Siswa X1 di Futsal harus berstatus 'pindah'
-        $futsalAnggota->refresh();
-        $this->assertEquals('pindah', $futsalAnggota->status_keanggotaan);
+        $futsalAnggotaX1->refresh();
+        $this->assertEquals('aktif', $futsalAnggotaX1->status_keanggotaan);
 
-        // Siswa X2 harus aktif di PMR
+        // Siswa X2 aktif di PMR
         $this->assertDatabaseHas('ekstrakurikuler_anggotas', [
             'ekstrakurikuler_id' => $pmr->id,
             'siswa_id' => $this->siswaX2->id,
             'status_keanggotaan' => 'aktif',
+        ]);
+
+        // Siswa XI TIDAK didaftarkan ke PMR karena sudah memiliki 2 UPD pilihan aktif
+        $this->assertDatabaseMissing('ekstrakurikuler_anggotas', [
+            'ekstrakurikuler_id' => $pmr->id,
+            'siswa_id' => $this->siswaXI->id,
         ]);
 
         if (file_exists($tempPath)) {
@@ -622,8 +668,9 @@ class EkstrakurikulerTest extends TestCase
             file_get_contents($tempPath)
         );
 
-        $test = Livewire::test(EkstrakurikulerAnggotaIndex::class)
+        Livewire::test(EkstrakurikulerAnggotaIndex::class)
             ->set('activeTab', 'import')
+            ->set('importMode', 'per_ekskul')
             ->set('selectedImportEkskulId', $this->futsal->id)
             ->set('importFile', $uploadedFile)
             ->call('processUploadPreview')
@@ -640,5 +687,229 @@ class EkstrakurikulerTest extends TestCase
         if (file_exists($tempPath)) {
             @unlink($tempPath);
         }
+    }
+
+    public function test_livewire_penilaian_supports_7_predikat_direct_selection_and_isolates_sts_vs_sas(): void
+    {
+        $this->actingAs($this->admin);
+
+        $anggota = EkstrakurikulerAnggota::create([
+            'ekstrakurikuler_id' => $this->futsal->id,
+            'siswa_id' => $this->siswaX1->id,
+            'semester_id' => $this->semester->id,
+            'nilai_presensi' => 100.00,
+            'status_keanggotaan' => 'aktif',
+        ]);
+
+        // Simpan predikat kualitatif langsung "Sangat Kurang" di periode STS 1
+        Livewire::test(EkstrakurikulerPenilaian::class, ['ekskul_id' => $this->futsal->id])
+            ->set('activePeriod', 'STS 1')
+            ->set('nilaiData.' . $this->siswaX1->id . '.nilai_huruf', 'Sangat Kurang')
+            ->call('saveNilai')
+            ->assertHasNoErrors();
+
+        $anggota->refresh();
+        $this->assertEquals('Sangat Kurang', $anggota->nilai_huruf);
+        $this->assertEquals(55.00, $anggota->sts_1);
+        $this->assertEquals('Sangat Kurang', $anggota->evaluations['STS 1']['nilai_huruf']);
+        $this->assertTrue($anggota->evaluations['STS 1']['predikat_manual']);
+
+        // Pindah ke tab SAS harus kosong (tidak bocor nilai STS 1)
+        Livewire::test(EkstrakurikulerPenilaian::class, ['ekskul_id' => $this->futsal->id])
+            ->set('activePeriod', 'SAS')
+            ->assertSet('nilaiData.' . $this->siswaX1->id . '.nilai_asesmen', null)
+            ->assertSet('nilaiData.' . $this->siswaX1->id . '.nilai_huruf', '');
+    }
+
+    public function test_manual_add_anggota_enforces_max_two_choice_upds(): void
+    {
+        $this->actingAs($this->admin);
+
+        $pmr = Ekstrakurikuler::create(['nama' => 'PMR', 'is_active' => true, 'is_wajib' => false]);
+        $basket = Ekstrakurikuler::create(['nama' => 'Basket', 'is_active' => true, 'is_wajib' => false]);
+
+        EkstrakurikulerAnggota::create([
+            'ekstrakurikuler_id' => $this->futsal->id,
+            'siswa_id' => $this->siswaX1->id,
+            'semester_id' => $this->semester->id,
+            'status_keanggotaan' => 'aktif',
+        ]);
+        EkstrakurikulerAnggota::create([
+            'ekstrakurikuler_id' => $pmr->id,
+            'siswa_id' => $this->siswaX1->id,
+            'semester_id' => $this->semester->id,
+            'status_keanggotaan' => 'aktif',
+        ]);
+
+        Livewire::test(EkstrakurikulerAnggotaIndex::class)
+            ->set('selectedEkskulId', $basket->id)
+            ->set('selectedSiswaIds', [$this->siswaX1->id])
+            ->call('saveAddAnggota');
+
+        $this->assertDatabaseMissing('ekstrakurikuler_anggotas', [
+            'ekstrakurikuler_id' => $basket->id,
+            'siswa_id' => $this->siswaX1->id,
+        ]);
+    }
+
+    public function test_master_csv_import_syncs_upd_senbud_mapil_and_pramuka_idempotently(): void
+    {
+        $masterService = app(UpdSenbudMasterImportService::class);
+
+        $csvContent = implode("\n", [
+            'NIS,NIS,NAMA,UPD 1,NILAI 1 (STS),NILAI 1 (SAS),UPD 2,NILAI 2 (STS),NILAI 2 (SAS),NAMA SENBUD ,MAPEL PILIHAN',
+            ',,,,,,,,,,',
+            '1,1021001,Ahmad Siswa X-1,Bola Basket,Baik Sekali,,PMR,Cukup Baik,,Seni Rupa,Koding dan Kecerdasan Artifisial',
+            '2,1020003,Citra Siswa XI,Paskibra,Sangat Kurang,,,,,Paduan Suara,Kelas Bekerja PPLG',
+        ]);
+
+        $csvPath = tempnam(sys_get_temp_dir(), 'master_csv_') . '.csv';
+        file_put_contents($csvPath, $csvContent);
+
+        $preview = $masterService->parseAndPreview($csvPath, $this->semester->id);
+        $this->assertEquals(2, $preview['summary']['matched_students']);
+        $this->assertEquals(0, $preview['summary']['error_count']);
+        $this->assertEquals(3, $preview['summary']['upd_entries']);
+        $this->assertEquals(3, $preview['summary']['sts_count']);
+
+        $res1 = $masterService->commitImport($preview, $this->semester->id, [
+            'sync_upd' => true,
+            'sync_senbud' => true,
+            'sync_mapil' => true,
+            'auto_enroll_pramuka' => true,
+        ]);
+
+        $this->assertEquals(2, $res1['students_processed']);
+        $this->assertEquals(3, $res1['upd_memberships_synced']);
+        $this->assertEquals(2, $res1['senbud_synced']);
+        $this->assertEquals(2, $res1['mapil_synced']);
+
+        // Alias Bola Basket -> Basket
+        $basket = Ekstrakurikuler::where('nama', 'Basket')->firstOrFail();
+        $x1Basket = EkstrakurikulerAnggota::where('ekstrakurikuler_id', $basket->id)
+            ->where('siswa_id', $this->siswaX1->id)
+            ->where('semester_id', $this->semester->id)
+            ->firstOrFail();
+        $this->assertEquals('Baik Sekali', $x1Basket->nilai_huruf);
+        $this->assertEquals('Baik Sekali', $x1Basket->evaluations['STS 1']['nilai_huruf']);
+
+        // Sangat Kurang pada siswa XI dipertahankan apa adanya
+        $paskibra = Ekstrakurikuler::where('nama', 'Paskibra')->firstOrFail();
+        $xiPaskibra = EkstrakurikulerAnggota::where('ekstrakurikuler_id', $paskibra->id)
+            ->where('siswa_id', $this->siswaXI->id)
+            ->where('semester_id', $this->semester->id)
+            ->firstOrFail();
+        $this->assertEquals('Sangat Kurang', $xiPaskibra->nilai_huruf);
+
+        // Pramuka X otomatis terdaftar untuk siswa X1 & X2
+        $this->assertDatabaseHas('ekstrakurikuler_anggotas', [
+            'ekstrakurikuler_id' => $this->pramuka->id,
+            'siswa_id' => $this->siswaX1->id,
+            'semester_id' => $this->semester->id,
+        ]);
+
+        // Seni Budaya & Mapel Pilihan tersinkronisasi
+        $seniRupa = SeniBudaya::where('nama', 'Seni Rupa')->firstOrFail();
+        $this->assertDatabaseHas('seni_budaya_anggotas', [
+            'seni_budaya_id' => $seniRupa->id,
+            'siswa_id' => $this->siswaX1->id,
+            'semester_id' => $this->semester->id,
+        ]);
+        $mapilBkr = MapelPilihan::where('kode', 'BKR-PPLG')->firstOrFail();
+        $this->assertDatabaseHas('mapel_pilihan_anggotas', [
+            'mapel_pilihan_id' => $mapilBkr->id,
+            'siswa_id' => $this->siswaXI->id,
+        ]);
+
+        // Uji idempotensi (jalankan ulang tanpa duplikasi)
+        $masterService->commitImport($preview, $this->semester->id);
+        $this->assertEquals(
+            1,
+            EkstrakurikulerAnggota::where('ekstrakurikuler_id', $basket->id)
+                ->where('siswa_id', $this->siswaX1->id)
+                ->where('semester_id', $this->semester->id)
+                ->count()
+        );
+        $this->assertEquals(
+            1,
+            MapelPilihanAnggota::where('mapel_pilihan_id', $mapilBkr->id)
+                ->where('siswa_id', $this->siswaXI->id)
+                ->count()
+        );
+
+        @unlink($csvPath);
+    }
+
+    public function test_master_csv_import_updates_sas_without_overwriting_sts1(): void
+    {
+        $masterService = app(UpdSenbudMasterImportService::class);
+
+        $csvSts = implode("\n", [
+            'NIS,NIS,NAMA,UPD 1,NILAI 1 (STS),NILAI 1 (SAS),UPD 2,NILAI 2 (STS),NILAI 2 (SAS),NAMA SENBUD ,MAPEL PILIHAN',
+            '1,1021001,Ahmad Siswa X-1,Basket,Baik Sekali,,,,,Seni Musik,Koding dan Kecerdasan Artifisial',
+        ]);
+        $path1 = tempnam(sys_get_temp_dir(), 'sts_') . '.csv';
+        file_put_contents($path1, $csvSts);
+        $masterService->commitImport($masterService->parseAndPreview($path1, $this->semester->id), $this->semester->id);
+
+        // Sekarang upload file dengan kolom SAS terisi "Sangat Baik"
+        $csvSas = implode("\n", [
+            'NIS,NIS,NAMA,UPD 1,NILAI 1 (STS),NILAI 1 (SAS),UPD 2,NILAI 2 (STS),NILAI 2 (SAS),NAMA SENBUD ,MAPEL PILIHAN',
+            '1,1021001,Ahmad Siswa X-1,Basket,Baik Sekali,Sangat Baik,,,,Seni Musik,Koding dan Kecerdasan Artifisial',
+        ]);
+        $path2 = tempnam(sys_get_temp_dir(), 'sas_') . '.csv';
+        file_put_contents($path2, $csvSas);
+        $masterService->commitImport($masterService->parseAndPreview($path2, $this->semester->id), $this->semester->id);
+
+        $basket = Ekstrakurikuler::where('nama', 'Basket')->firstOrFail();
+        $anggota = EkstrakurikulerAnggota::where('ekstrakurikuler_id', $basket->id)
+            ->where('siswa_id', $this->siswaX1->id)
+            ->where('semester_id', $this->semester->id)
+            ->firstOrFail();
+
+        $this->assertEquals('Baik Sekali', $anggota->evaluations['STS 1']['nilai_huruf']);
+        $this->assertEquals('Sangat Baik', $anggota->evaluations['SAS']['nilai_huruf']);
+        $this->assertEquals('Sangat Baik', $anggota->nilai_huruf);
+
+        // Upload ulang file tanpa SAS (SAS kosong) tidak menghapus SAS yang sudah ada
+        $masterService->commitImport($masterService->parseAndPreview($path1, $this->semester->id), $this->semester->id);
+        $anggota->refresh();
+        $this->assertEquals('Sangat Baik', $anggota->evaluations['SAS']['nilai_huruf']);
+
+        @unlink($path1);
+        @unlink($path2);
+    }
+
+    public function test_livewire_master_import_tab_preview_and_commit(): void
+    {
+        $this->actingAs($this->admin);
+
+        $csvContent = implode("\n", [
+            'NIS,NIS,NAMA,UPD 1,NILAI 1 (STS),NILAI 1 (SAS),UPD 2,NILAI 2 (STS),NILAI 2 (SAS),NAMA SENBUD ,MAPEL PILIHAN',
+            '1,1021001,Ahmad Siswa X-1,Panahan,Cukup Baik,,,,,Teater,Koding dan Kecerdasan Artifisial',
+        ]);
+
+        $uploadedFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('master.csv', $csvContent);
+
+        Livewire::test(EkstrakurikulerAnggotaIndex::class)
+            ->set('activeTab', 'import')
+            ->set('importMode', 'master')
+            ->set('masterImportFile', $uploadedFile)
+            ->call('processMasterPreview')
+            ->assertHasNoErrors()
+            ->call('commitMasterImport')
+            ->assertSet('masterPreviewData', null);
+
+        $panahan = Ekstrakurikuler::where('nama', 'Panahan')->firstOrFail();
+        $this->assertDatabaseHas('ekstrakurikuler_anggotas', [
+            'ekstrakurikuler_id' => $panahan->id,
+            'siswa_id' => $this->siswaX1->id,
+            'nilai_huruf' => 'Cukup Baik',
+        ]);
+        $teater = SeniBudaya::where('nama', 'Teater')->firstOrFail();
+        $this->assertDatabaseHas('seni_budaya_anggotas', [
+            'seni_budaya_id' => $teater->id,
+            'siswa_id' => $this->siswaX1->id,
+        ]);
     }
 }

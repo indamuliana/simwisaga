@@ -74,9 +74,13 @@ class EkstrakurikulerAnggota extends Model
     /**
      * Mengambil evaluasi ekskul terisolasi per periode (STS 1, SAS, STS 2, SAT / 9M1 s/d 9M4)
      */
-    public function getEvaluationForPeriod(?string $period): ?array
+    public function getEvaluationForPeriod(?string $period, bool $strictPeriod = false): ?array
     {
         if (empty($period)) {
+            if ($strictPeriod) {
+                return null;
+            }
+
             return [
                 'asesmen' => null,
                 'nilai_presensi' => $this->nilai_presensi ?? 100.0,
@@ -121,6 +125,10 @@ class EkstrakurikulerAnggota extends Model
                 'nilai_huruf' => $this->nilai_huruf ?? 'Baik',
                 'deskripsi' => $this->deskripsi ?? '',
             ];
+        }
+
+        if ($strictPeriod) {
+            return null;
         }
 
         if ($this->nilai_angka !== null || $this->nilai_huruf !== null || $this->deskripsi !== null) {

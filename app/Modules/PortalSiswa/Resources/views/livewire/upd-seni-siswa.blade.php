@@ -42,7 +42,7 @@
                         $seni = $sb->seniBudaya;
                         $semester = $sb->semester;
                         $nilai = $sb->nilai_akhir;
-                        $predikat = $sb->predikat ?: ($nilai >= 85 ? 'A' : ($nilai >= 75 ? 'B' : ($nilai >= 60 ? 'C' : 'D')));
+                        $predikat = $sb->nilai_huruf ?: ($nilai !== null ? ($nilai >= 90 ? 'A' : ($nilai >= 80 ? 'B' : ($nilai >= 75 ? 'C' : 'D'))) : null);
                     @endphp
                     <div class="rounded-xl border border-border bg-surface-raised p-5 hover:border-primary/40 transition-colors space-y-4">
                         <div class="flex items-start justify-between gap-3">
@@ -52,7 +52,7 @@
                                 </span>
                                 <h3 class="text-base font-bold text-text-main mt-1.5">{{ $seni?->nama }}</h3>
                                 <p class="text-xs text-text-secondary mt-0.5">
-                                    Pembimbing: <strong class="text-text-main">{{ $seni?->pembimbing?->nama_lengkap ?: '-' }}</strong>
+                                    Pembimbing: <strong class="text-text-main">{{ $seni?->guru_display_name ?: '-' }}</strong>
                                 </p>
                             </div>
                             <div class="text-right">
@@ -78,7 +78,7 @@
                             <div>
                                 <span class="text-text-muted text-[10px] block">Status Partisipasi</span>
                                 <span class="font-semibold text-text-main mt-0.5 block">
-                                    {{ ucfirst($sb->status ?? 'Aktif') }}
+                                    {{ ucfirst($sb->status_keanggotaan ?: 'Aktif') }}
                                 </span>
                             </div>
                         </div>
@@ -136,8 +136,12 @@
                             </div>
                             <div class="text-right">
                                 <span class="text-[10px] uppercase font-bold text-text-muted block">Predikat</span>
-                                <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-black mt-0.5 bg-emerald-500/10 text-emerald-600">
-                                    {{ $ea->predikat ?: ($ea->nilai_angka ? ($ea->nilai_angka >= 80 ? 'Sangat Baik (A)' : 'Baik (B)') : 'Aktif') }}
+                                @php
+                                    $updPred = $ea->nilai_huruf ?: ($ea->predikat ?: 'Aktif');
+                                    $updBadge = \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($updPred);
+                                @endphp
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-black mt-0.5 {{ $updBadge }}">
+                                    {{ $updPred }}
                                 </span>
                             </div>
                         </div>

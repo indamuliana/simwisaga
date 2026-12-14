@@ -79,7 +79,9 @@
                 <span class="px-2 py-0.5 rounded bg-surface-hover font-semibold text-primary">
                     Presensi Mingguan {{ $bobot_presensi }}% + Asesmen {{ $activePeriod }} {{ $bobot_penilaian }}%
                 </span>
-                <span class="text-text-secondary">| Rentang: <strong>A&ge;{{ $threshold_a }}, B&ge;{{ $threshold_b }}, C&ge;{{ $threshold_c }}</strong></span>
+                <span class="text-text-secondary">
+                    | 7 Skala Predikat: <strong>SB &ge; {{ $threshold_a }}, BS &ge; {{ ($threshold_a + $threshold_b) / 2 }}, B &ge; {{ $threshold_b }}, CB &ge; {{ ($threshold_b + $threshold_c) / 2 }}, C &ge; {{ $threshold_c }}, KB &ge; {{ max(0, $threshold_c - 10) }}, SK &lt; {{ max(0, $threshold_c - 10) }}</strong>
+                </span>
             </div>
             @if(auth()->user()->isSuperAdmin() || auth()->user()->hasRole(['Kesiswaan', 'Kurikulum']))
                 <a href="{{ route('ekskul.setting') }}" class="text-primary hover:underline text-[11px] font-medium shrink-0">
@@ -130,7 +132,7 @@
                         Nilai Akhir
                         <span class="block text-[10px] font-normal lowercase text-text-secondary">100%</span>
                     </th>
-                    <th class="p-3 text-center w-28">Predikat</th>
+                    <th class="p-3 text-center w-40">Predikat (7 Skala)</th>
                     <th class="p-3 min-w-[300px]">Deskripsi Capaian Kompetensi (Rapor)</th>
                 </tr>
             </thead>
@@ -166,25 +168,16 @@
                             </span>
                         </td>
                         <td class="p-3 text-center">
-                            @if($row['nilai_huruf'] === 'Sangat Baik' || $row['nilai_huruf'] === 'A')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                    Sangat Baik
-                                </span>
-                            @elseif($row['nilai_huruf'] === 'Baik' || $row['nilai_huruf'] === 'B')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                    Baik
-                                </span>
-                            @elseif($row['nilai_huruf'] === 'Cukup' || $row['nilai_huruf'] === 'C')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                    Cukup
-                                </span>
-                            @elseif($row['nilai_huruf'] === 'Kurang' || $row['nilai_huruf'] === 'D')
-                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
-                                    Kurang
-                                </span>
-                            @else
-                                <span class="text-text-secondary text-xs">-</span>
-                            @endif
+                            @php
+                                $badgeClass = \App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::badgeClassForPredikat($row['nilai_huruf'] ?? null);
+                            @endphp
+                            <select wire:model.live="nilaiData.{{ $siswaId }}.nilai_huruf"
+                                    class="select text-xs font-bold py-1.5 px-2 w-36 border-border {{ $badgeClass }}">
+                                <option value="">— Pilih Predikat —</option>
+                                @foreach(\App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService::PREDIKAT_LIST as $pOpt)
+                                    <option value="{{ $pOpt }}">{{ $pOpt }}</option>
+                                @endforeach
+                            </select>
                         </td>
                         <td class="p-3">
                             <textarea wire:model.lazy="nilaiData.{{ $siswaId }}.deskripsi" rows="2"

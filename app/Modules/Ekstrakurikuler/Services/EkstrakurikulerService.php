@@ -12,6 +12,196 @@ use Illuminate\Support\Facades\DB;
 
 class EkstrakurikulerService
 {
+    public const MAX_CHOICE_UPDS = 2;
+
+    public const PREDIKAT_LIST = [
+        'Sangat Baik',
+        'Baik Sekali',
+        'Baik',
+        'Cukup Baik',
+        'Cukup',
+        'Kurang Baik',
+        'Sangat Kurang',
+    ];
+
+    /**
+     * Metadata lengkap 7 skala predikat UPD (label, kode singkat, skor representatif, kelas badge)
+     */
+    public static function predikatOptions(): array
+    {
+        return [
+            'Sangat Baik' => [
+                'label' => 'Sangat Baik',
+                'short' => 'SB',
+                'default_score' => 95,
+                'badge_class' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+            ],
+            'Baik Sekali' => [
+                'label' => 'Baik Sekali',
+                'short' => 'BS',
+                'default_score' => 88,
+                'badge_class' => 'bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-300',
+            ],
+            'Baik' => [
+                'label' => 'Baik',
+                'short' => 'B',
+                'default_score' => 83,
+                'badge_class' => 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300',
+            ],
+            'Cukup Baik' => [
+                'label' => 'Cukup Baik',
+                'short' => 'CB',
+                'default_score' => 78,
+                'badge_class' => 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+            ],
+            'Cukup' => [
+                'label' => 'Cukup',
+                'short' => 'C',
+                'default_score' => 73,
+                'badge_class' => 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+            ],
+            'Kurang Baik' => [
+                'label' => 'Kurang Baik',
+                'short' => 'KB',
+                'default_score' => 65,
+                'badge_class' => 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300',
+            ],
+            'Sangat Kurang' => [
+                'label' => 'Sangat Kurang',
+                'short' => 'SK',
+                'default_score' => 55,
+                'badge_class' => 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
+            ],
+        ];
+    }
+
+    /**
+     * Normalisasi variasi teks predikat / kode legacy ke salah satu dari 7 predikat resmi
+     */
+    public static function normalizePredikat(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $clean = strtolower(trim(preg_replace('/\s+/', ' ', $raw)));
+        if ($clean === '' || $clean === '-') {
+            return null;
+        }
+
+        return match ($clean) {
+            'sangat baik', 'sb', 'a' => 'Sangat Baik',
+            'baik sekali', 'bs' => 'Baik Sekali',
+            'baik', 'b' => 'Baik',
+            'cukup baik', 'cb' => 'Cukup Baik',
+            'cukup', 'c' => 'Cukup',
+            'kurang baik', 'kb', 'kurang', 'd' => 'Kurang Baik',
+            'sangat kurang', 'sk', 'e' => 'Sangat Kurang',
+            default => null,
+        };
+    }
+
+    /**
+     * Kelas badge Tailwind konsisten untuk ke-7 predikat UPD
+     */
+    public static function badgeClassForPredikat(?string $predikat): string
+    {
+        $norm = self::normalizePredikat($predikat);
+        $opts = self::predikatOptions();
+
+        if ($norm && isset($opts[$norm])) {
+            return $opts[$norm]['badge_class'];
+        }
+
+        return 'bg-surface-hover text-text-secondary';
+    }
+
+    /**
+     * Konversi nilai angka ke 7 skala predikat menggunakan sub-rentang dinamis berbasis threshold A/B/C
+     */
+    public function resolvePredikatFromScore(float $score, int $thA = 90, int $thB = 80, int $thC = 70): string
+    {
+        $midAB = ($thA + $thB) / 2;
+        $midBC = ($thB + $thC) / 2;
+        $thLow = max(0, $thC - 10);
+
+        if ($score >= $thA) {
+            return 'Sangat Baik';
+        }
+        if ($score >= $midAB) {
+            return 'Baik Sekali';
+        }
+        if ($score >= $thB) {
+            return 'Baik';
+        }
+        if ($score >= $midBC) {
+            return 'Cukup Baik';
+        }
+        if ($score >= $thC) {
+            return 'Cukup';
+        }
+        if ($score >= $thLow) {
+            return 'Kurang Baik';
+        }
+
+        return 'Sangat Kurang';
+    }
+
+    /**
+     * Deskripsi capaian rapor otomatis sesuai 7 predikat UPD
+     */
+    public function defaultDeskripsiForPredikat(string $predikat, string $namaEkskul): string
+    {
+        $norm = self::normalizePredikat($predikat) ?? 'Baik';
+
+        return match ($norm) {
+            'Sangat Baik' => "Menunjukkan keaktifan, kedisiplinan, dan penguasaan teknik yang sangat baik dalam kegiatan {$namaEkskul}.",
+            'Baik Sekali' => "Menunjukkan keaktifan dan penguasaan materi yang baik sekali dalam kegiatan {$namaEkskul}.",
+            'Baik' => "Menunjukkan penguasaan teknik dan partisipasi yang baik dalam kegiatan {$namaEkskul}.",
+            'Cukup Baik' => "Menunjukkan partisipasi yang cukup baik dalam kegiatan {$namaEkskul} dan terus berkembang dalam latihan.",
+            'Cukup' => "Cukup aktif dalam mengikuti pembinaan kegiatan {$namaEkskul}. Perlu ditingkatkan konsistensi latihan.",
+            'Kurang Baik' => "Partisipasi dan penguasaan keterampilan dalam kegiatan {$namaEkskul} masih kurang baik; perlu pembinaan lebih lanjut.",
+            'Sangat Kurang' => "Perlu bimbingan intensif dan peningkatan kehadiran serta komitmen dalam kegiatan {$namaEkskul}.",
+        };
+    }
+
+    /**
+     * Membangun payload evaluasi terisolasi dari pilihan/import predikat kualitatif langsung
+     * (skor representatif dipertahankan agar predikat rendah tidak terdorong naik oleh default presensi 100%)
+     */
+    public function buildEvaluationFromPredikat(string $predikat, string $namaEkskul, float $nilaiPresensi = 100.0): array
+    {
+        $norm = self::normalizePredikat($predikat) ?? 'Baik';
+        $opts = self::predikatOptions();
+        $score = (float) ($opts[$norm]['default_score'] ?? 83);
+
+        return [
+            'asesmen' => $score,
+            'nilai_presensi' => $nilaiPresensi,
+            'nilai_akhir' => $score,
+            'nilai_huruf' => $norm,
+            'deskripsi' => $this->defaultDeskripsiForPredikat($norm, $namaEkskul),
+            'predikat_manual' => true,
+        ];
+    }
+
+    /**
+     * Menghitung jumlah UPD pilihan (non-wajib) yang sedang aktif diikuti siswa pada semester tertentu
+     */
+    public function countActiveChoiceUpds(int $siswaId, int $semesterId, ?int $excludeEkskulId = null): int
+    {
+        $query = EkstrakurikulerAnggota::where('siswa_id', $siswaId)
+            ->where('semester_id', $semesterId)
+            ->where('status_keanggotaan', 'aktif')
+            ->whereHas('ekstrakurikuler', fn($q) => $q->where('is_wajib', false));
+
+        if ($excludeEkskulId !== null) {
+            $query->where('ekstrakurikuler_id', '!=', $excludeEkskulId);
+        }
+
+        return $query->count();
+    }
+
     /**
      * Mendaftarkan seluruh siswa aktif kelas X ke ekskul Pramuka (Wajib)
      */
@@ -29,8 +219,9 @@ class EkstrakurikulerService
             ];
         }
 
-        // Ambil seluruh siswa aktif di rombel tingkat X
+        // Ambil seluruh siswa aktif di rombel tingkat X (kecuali siswa pindah)
         $siswasX = Siswa::where('is_active', true)
+            ->where(fn($q) => $q->whereNull('status')->orWhere('status', 'aktif'))
             ->whereHas('rombel', function ($q) {
                 $q->where('tingkat', 'X');
             })
@@ -70,7 +261,8 @@ class EkstrakurikulerService
     public function checkStudentCompliance(int $semesterId, ?int $rombelId = null, ?string $tingkat = null): array
     {
         $query = Siswa::with(['rombel', 'rayon'])
-            ->where('is_active', true);
+            ->where('is_active', true)
+            ->where(fn($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
 
         if ($rombelId) {
             $query->where('rombel_id', $rombelId);
@@ -157,6 +349,7 @@ class EkstrakurikulerService
                 'is_compliant' => $isCompliant,
                 'status_text' => $statusText,
                 'missing_pramuka' => ($isTingkatX && !$hasWajib),
+                'choice_limit_exceeded' => ($pilihanCount > self::MAX_CHOICE_UPDS),
                 'ekskuls' => $studentEkskuls->map(fn($a) => $a->ekstrakurikuler?->nama)->filter()->values()->all(),
             ];
 
@@ -262,28 +455,15 @@ class EkstrakurikulerService
             $finalScore = $nilaiPresensi; // jika belum ada asesmen, nilai sementara dari presensi
         }
 
-        // Tentukan predikat berdasarkan threshold yang dapat diedit
+        // Tentukan predikat 7 tingkat berdasarkan threshold yang dapat diedit
         $thA = $ekskul->threshold_a ?? 90;
         $thB = $ekskul->threshold_b ?? 80;
         $thC = $ekskul->threshold_c ?? 70;
 
-        if ($finalScore >= $thA) {
-            $predikat = 'Sangat Baik';
-            $hurufSingkat = 'A';
-            $deskripsiDefault = "Menunjukkan keaktifan dan penguasaan teknik yang sangat baik dalam kegiatan {$ekskul->nama}.";
-        } elseif ($finalScore >= $thB) {
-            $predikat = 'Baik';
-            $hurufSingkat = 'B';
-            $deskripsiDefault = "Menunjukkan penguasaan teknik dan partisipasi yang baik dalam kegiatan {$ekskul->nama}.";
-        } elseif ($finalScore >= $thC) {
-            $predikat = 'Cukup';
-            $hurufSingkat = 'C';
-            $deskripsiDefault = "Cukup aktif dalam mengikuti pembinaan kegiatan {$ekskul->nama}. Perlu ditingkatkan konsistensi latihan.";
-        } else {
-            $predikat = 'Kurang';
-            $hurufSingkat = 'D';
-            $deskripsiDefault = "Perlu bimbingan dan peningkatan kehadiran serta partisipasi dalam kegiatan {$ekskul->nama}.";
-        }
+        $predikat = $this->resolvePredikatFromScore($finalScore, (int) $thA, (int) $thB, (int) $thC);
+        $opts = self::predikatOptions();
+        $hurufSingkat = $opts[$predikat]['short'] ?? 'B';
+        $deskripsiDefault = $this->defaultDeskripsiForPredikat($predikat, $ekskul->nama);
 
         return [
             'nilai_presensi' => $nilaiPresensi,

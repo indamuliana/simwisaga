@@ -181,7 +181,8 @@ class SeniBudayaAnggotaIndex extends Component
 
         // Siswa aktif untuk modal pendaftaran manual
         $availableSiswas = Siswa::with('rombel')
-            ->where('status', 'aktif')
+            ->where('is_active', true)
+            ->where(fn($q) => $q->whereNull('status')->orWhere('status', 'aktif'))
             ->orderBy('nama')
             ->take(500)
             ->get();

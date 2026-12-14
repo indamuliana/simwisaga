@@ -12,6 +12,7 @@ use App\Modules\Ekstrakurikuler\Models\EkstrakurikulerAnggota;
 use App\Modules\Ekstrakurikuler\Models\EkskulPresensi;
 use App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService;
 use App\Modules\Ekstrakurikuler\Services\EkskulExcelService;
+use App\Modules\Ekstrakurikuler\Services\UpdSenbudMasterImportService;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\Semester;
@@ -57,18 +58,33 @@ class EkstrakurikulerAnggotaIndex extends Component
     public $transferCatatan = '';
     public $transferAnggotaInfo = null;
 
-    // Excel import masal per UPD pilihan
+    // Excel import masal per UPD pilihan atau Master Gabungan
+    public string $importMode = 'master'; // 'master' | 'per_ekskul'
     public $selectedImportEkskulId = '';
     public $importFile;
     public $importPreviewData = null;
 
+    // Import Master Gabungan (UPD + Nilai STS/SAS + Senbud + Mapil)
+    public $masterImportFile;
+    public $masterPreviewData = null;
+    public bool $masterSyncUpd = true;
+    public bool $masterSyncSenbud = true;
+    public bool $masterSyncMapil = true;
+    public bool $masterAutoPramuka = true;
+    public bool $masterReplaceChoices = false;
+
     protected $service;
     protected $excelService;
+    protected $masterImportService;
 
-    public function boot(EkstrakurikulerService $service, EkskulExcelService $excelService)
-    {
+    public function boot(
+        EkstrakurikulerService $service,
+        EkskulExcelService $excelService,
+        UpdSenbudMasterImportService $masterImportService
+    ) {
         $this->service = $service;
         $this->excelService = $excelService;
+        $this->masterImportService = $masterImportService;
     }
 
     public function mount()
@@ -154,8 +170,15 @@ class EkstrakurikulerAnggotaIndex extends Component
 
         $ekskul = Ekstrakurikuler::findOrFail($this->selectedEkskulId);
         $added = 0;
+        $limitSkippedNames = [];
 
         foreach ($this->selectedSiswaIds as $siswaId) {
+            if (!$ekskul->is_wajib && $this->service->countActiveChoiceUpds((int) $siswaId, (int) $this->semester_id, $ekskul->id) >= EkstrakurikulerService::MAX_CHOICE_UPDS) {
+                $siswaModel = Siswa::find($siswaId);
+                $limitSkippedNames[] = $siswaModel?->nama ?? "ID {$siswaId}";
+                continue;
+            }
+
             $anggota = EkstrakurikulerAnggota::firstOrCreate(
                 [
                     'ekstrakurikuler_id' => $ekskul->id,
@@ -176,7 +199,16 @@ class EkstrakurikulerAnggotaIndex extends Component
             $added++;
         }
 
-        session()->flash('message', "Berhasil mendaftarkan {$added} siswa ke UPD {$ekskul->nama}.");
+        if ($added > 0) {
+            $msg = "Berhasil mendaftarkan {$added} siswa ke UPD {$ekskul->nama}.";
+            if (!empty($limitSkippedNames)) {
+                $msg .= ' Dilewati (sudah maks. ' . EkstrakurikulerService::MAX_CHOICE_UPDS . ' UPD pilihan): ' . implode(', ', $limitSkippedNames) . '.';
+            }
+            session()->flash('message', $msg);
+        } elseif (!empty($limitSkippedNames)) {
+            session()->flash('error', 'Siswa sudah mencapai batas maksimal ' . EkstrakurikulerService::MAX_CHOICE_UPDS . ' UPD pilihan aktif: ' . implode(', ', $limitSkippedNames) . '. Gunakan fitur Pindah UPD jika ingin mengganti.');
+        }
+
         $this->showAddModal = false;
     }
 
@@ -234,6 +266,13 @@ class EkstrakurikulerAnggotaIndex extends Component
         ]);
 
         $ekskul = Ekstrakurikuler::findOrFail($this->enrollingTargetEkskulId);
+        $namaSiswa = $this->enrollingSiswaInfo?->nama ?? 'Siswa';
+
+        if (!$ekskul->is_wajib && $this->service->countActiveChoiceUpds((int) $this->enrollingSiswaId, (int) $this->semester_id, $ekskul->id) >= EkstrakurikulerService::MAX_CHOICE_UPDS) {
+            session()->flash('error', "Siswa {$namaSiswa} sudah mencapai batas maksimal " . EkstrakurikulerService::MAX_CHOICE_UPDS . " UPD pilihan aktif. Gunakan Pindah UPD jika ingin mengganti.");
+            $this->showEnrollModal = false;
+            return;
+        }
 
         $anggota = EkstrakurikulerAnggota::firstOrCreate(
             [
@@ -252,7 +291,6 @@ class EkstrakurikulerAnggotaIndex extends Component
             $anggota->update(['status_keanggotaan' => 'aktif']);
         }
 
-        $namaSiswa = $this->enrollingSiswaInfo?->nama ?? 'Siswa';
         session()->flash('message', "Siswa {$namaSiswa} berhasil didaftarkan ke UPD {$ekskul->nama}.");
         $this->showEnrollModal = false;
     }
@@ -409,7 +447,8 @@ class EkstrakurikulerAnggotaIndex extends Component
 
         try {
             $path = $this->importFile->getRealPath();
-            $cleanTempPath = tempnam(sys_get_temp_dir(), 'srg_upd_') . '.xlsx';
+            $ext = strtolower($this->importFile->getClientOriginalExtension() ?: pathinfo($path, PATHINFO_EXTENSION) ?: 'xlsx');
+            $cleanTempPath = tempnam(sys_get_temp_dir(), 'srg_upd_') . '.' . $ext;
             copy($path, $cleanTempPath);
 
             $this->importPreviewData = $this->excelService->previewImportPerEkskul(
@@ -455,10 +494,20 @@ class EkstrakurikulerAnggotaIndex extends Component
             );
 
             $msg = "Sukses! Berhasil memproses {$result['total_processed']} siswa ke UPD {$result['target_ekskul_nama']}";
+            $parts = [];
+            if ($result['new_count'] > 0) {
+                $parts[] = "{$result['new_count']} siswa baru";
+            }
+            if (!empty($result['second_count'])) {
+                $parts[] = "{$result['second_count']} tambah UPD ke-2";
+            }
             if ($result['transfer_count'] > 0) {
-                $msg .= " ({$result['new_count']} siswa baru, {$result['transfer_count']} siswa mutasi dari UPD sebelumnya).";
+                $parts[] = "{$result['transfer_count']} siswa mutasi";
+            }
+            if (!empty($parts)) {
+                $msg .= ' (' . implode(', ', $parts) . ').';
             } else {
-                $msg .= " ({$result['new_count']} siswa baru).";
+                $msg .= '.';
             }
 
             session()->flash('message', $msg);
@@ -466,6 +515,85 @@ class EkstrakurikulerAnggotaIndex extends Component
             $this->importPreviewData = null;
         } catch (\Exception $e) {
             session()->flash('error', 'Gagal menyimpan data import: ' . $e->getMessage());
+        }
+    }
+
+    // --- Import Master Gabungan (CSV/Excel: UPD + Nilai STS/SAS + Seni Budaya + Mapel Pilihan) ---
+
+    public function downloadMasterTemplate()
+    {
+        $spreadsheet = $this->masterImportService->generateMasterTemplate();
+        $fileName = 'Template_Master_UPD_Senbud_Mapil_' . date('Ymd') . '.xlsx';
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function updatedMasterImportFile()
+    {
+        $this->processMasterPreview();
+    }
+
+    public function processMasterPreview()
+    {
+        $this->validate([
+            'masterImportFile' => 'required|file|mimes:csv,txt,xlsx,xls|max:8192',
+        ]);
+
+        try {
+            $path = $this->masterImportFile->getRealPath();
+            $ext = strtolower($this->masterImportFile->getClientOriginalExtension() ?: pathinfo($path, PATHINFO_EXTENSION) ?: 'csv');
+            $cleanTempPath = tempnam(sys_get_temp_dir(), 'srg_master_') . '.' . $ext;
+            copy($path, $cleanTempPath);
+
+            $this->masterPreviewData = $this->masterImportService->parseAndPreview($cleanTempPath, (int) $this->semester_id);
+            @unlink($cleanTempPath);
+        } catch (\Throwable $e) {
+            session()->flash('error', 'Gagal membaca file Master Gabungan: ' . $e->getMessage());
+            $this->masterPreviewData = null;
+        }
+    }
+
+    public function cancelMasterPreview()
+    {
+        $this->masterImportFile = null;
+        $this->masterPreviewData = null;
+    }
+
+    public function commitMasterImport()
+    {
+        $this->guard('ekskul.kelola');
+
+        if (!$this->masterPreviewData || empty($this->masterPreviewData['rows'])) {
+            session()->flash('error', 'Tidak ada data pratinjau untuk diproses.');
+            return;
+        }
+
+        try {
+            $result = $this->masterImportService->commitImport($this->masterPreviewData, (int) $this->semester_id, [
+                'sync_upd' => $this->masterSyncUpd,
+                'sync_senbud' => $this->masterSyncSenbud,
+                'sync_mapil' => $this->masterSyncMapil,
+                'auto_enroll_pramuka' => $this->masterAutoPramuka,
+                'replace_student_choices' => $this->masterReplaceChoices,
+                'clean_dummy' => false,
+            ]);
+
+            session()->flash(
+                'message',
+                "Sinkronisasi Master selesai! {$result['students_processed']} siswa diproses: "
+                . "{$result['upd_memberships_synced']} keanggotaan UPD pilihan ({$result['upd_sts_saved']} STS, {$result['upd_sas_saved']} SAS), "
+                . "{$result['senbud_synced']} Seni Budaya, {$result['mapil_synced']} Mapel Pilihan, {$result['pramuka_enrolled']} Pramuka Wajib X."
+            );
+
+            $this->masterImportFile = null;
+            $this->masterPreviewData = null;
+        } catch (\Throwable $e) {
+            session()->flash('error', 'Gagal menyimpan Import Master Gabungan: ' . $e->getMessage());
         }
     }
 

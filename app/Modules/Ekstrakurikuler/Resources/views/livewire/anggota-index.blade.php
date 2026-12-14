@@ -457,212 +457,413 @@
         @endif
     @endif
 
-    <!-- TAB 3: IMPORT EXCEL & MUTASI ANGGOTA PER UPD PILIHAN -->
+    <!-- TAB 3: IMPORT EXCEL & MASTER GABUNGAN -->
     @if($activeTab === 'import')
-        @if(!$importPreviewData)
-            <!-- TAMPILAN AWAL: LANGKAH 1 & LANGKAH 2 -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <!-- Box 1: Pilih UPD Pilihan & Unduh Template -->
-                <div class="card border border-border p-6 space-y-4">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shrink-0">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-text-main">Langkah 1: Pilih UPD & Unduh Template</h3>
-                            <p class="text-xs text-text-secondary">Pilih kegiatan UPD pilihan tujuan yang ingin diisi anggotanya.</p>
-                        </div>
-                    </div>
-
-                    <div class="space-y-3">
-                        <div>
-                            <label class="block text-xs font-semibold mb-1 text-text-main">Pilih Unit Pengembangan Diri (UPD Pilihan) *</label>
-                            <select wire:model.live="selectedImportEkskulId" class="select w-full text-xs">
-                                <option value="">-- Pilih UPD Pilihan Tujuan --</option>
-                                @foreach($choiceEkskuls as $ce)
-                                    <option value="{{ $ce->id }}">{{ $ce->nama }} (Instruktur: {{ $ce->instruktur_display_name }})</option>
-                                @endforeach
-                            </select>
-                            <p class="text-[11px] text-text-secondary mt-1">
-                                Catatan: Import Excel ini hanya berlaku khusus untuk UPD Pilihan (Bakat & Minat).
-                            </p>
-                        </div>
-
-                        <div class="p-3.5 bg-surface-hover rounded-xl text-xs space-y-1.5 border border-border">
-                            <p class="font-bold text-text-main">Format Template Sederhana (2 Kolom):</p>
-                            <ul class="list-disc list-inside text-text-secondary space-y-1">
-                                <li><strong>Kolom A:</strong> NIS (NIPD siswa yang terdaftar di sekolah).</li>
-                                <li><strong>Kolom B:</strong> Nama Siswa.</li>
-                                <li>Isi data mulai dari baris ke-5 dan simpan file dalam format .xlsx atau .xls.</li>
-                            </ul>
-                        </div>
-
-                        <button wire:click="downloadTemplatePerEkskul"
-                                @if(!$selectedImportEkskulId) disabled @endif
-                                class="btn btn-secondary text-xs flex items-center justify-center gap-2 w-full py-2.5 font-bold disabled:opacity-50">
-                            <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                            <span>Unduh Template Excel UPD Terpilih</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Box 2: Upload File Excel -->
-                <div class="card border border-border p-6 space-y-4">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center shrink-0">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12"/></svg>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-text-main">Langkah 2: Unggah File Excel</h3>
-                            <p class="text-xs text-text-secondary">Pilih file Excel yang telah Anda isi data NIS siswa.</p>
-                        </div>
-                    </div>
-
-                    @if(!$selectedImportEkskulId)
-                        <div class="p-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl text-amber-800 dark:text-amber-300 text-xs">
-                            Silakan pilih UPD Pilihan pada <strong>Langkah 1</strong> terlebih dahulu sebelum mengunggah file.
-                        </div>
-                    @else
-                        <div class="space-y-4">
-                            <div class="border-2 border-dashed border-border rounded-xl p-6 text-center hover:border-primary/50 transition">
-                                <input type="file" wire:model="importFile" accept=".xlsx,.xls,.csv" class="file-input max-w-sm mx-auto">
-                                <p class="text-[11px] text-text-secondary mt-2">Mendukung format .xlsx, .xls, atau .csv (Maksimal 5MB)</p>
-                                @error('importFile') <span class="text-xs text-rose-500 block mt-1">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div wire:loading wire:target="importFile" class="text-xs text-blue-600 flex items-center gap-2">
-                                <svg class="animate-spin h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                                <span>Membaca dan memverifikasi isi file Excel... mohon tunggu sebentar.</span>
-                            </div>
-
-                            <p class="text-xs text-text-secondary">
-                                Setelah file dipilih, sistem akan langsung menampilkan <strong>Preview & Validasi Cek Error</strong> sebelum data disimpan.
-                            </p>
-                        </div>
-                    @endif
-                </div>
+        <div class="space-y-5">
+            <!-- Sub-Mode Switcher -->
+            <div class="flex flex-wrap items-center gap-2 bg-surface p-2 rounded-xl border border-border w-fit">
+                <button type="button" wire:click="$set('importMode', 'master')"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold transition {{ $importMode === 'master' ? 'bg-primary text-white shadow-xs' : 'text-text-secondary hover:text-text-main hover:bg-surface-hover' }}">
+                    Import Master Gabungan (UPD + STS/SAS + Senbud + Mapil)
+                </button>
+                <button type="button" wire:click="$set('importMode', 'per_ekskul')"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold transition {{ $importMode === 'per_ekskul' ? 'bg-primary text-white shadow-xs' : 'text-text-secondary hover:text-text-main hover:bg-surface-hover' }}">
+                    Import per UPD Pilihan (Template 2 Kolom)
+                </button>
             </div>
-        @else
-            <!-- TAMPILAN PREVIEW & VALIDASI ERROR SEBELUM COMMIT -->
-            <div class="card border border-border p-6 space-y-5">
-                <!-- Header Preview -->
-                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-4">
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-3 h-3 rounded-full bg-blue-500"></span>
-                            <h3 class="text-lg font-bold text-text-main">
-                                Preview Import Anggota: {{ $importPreviewData['target_ekskul_nama'] }}
-                            </h3>
+
+            @if($importMode === 'master')
+                @if(!$masterPreviewData)
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="card border border-border p-6 space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-text-main">Langkah 1: Opsi Modul & Unduh Template</h3>
+                                    <p class="text-xs text-text-secondary">Mendukung format CSV/Excel gabungan (UPD 1/2 + Nilai STS/SAS + Seni Budaya + Mapel Pilihan).</p>
+                                </div>
+                            </div>
+
+                            <div class="p-3.5 bg-surface-hover rounded-xl text-xs space-y-2 border border-border">
+                                <p class="font-bold text-text-main">Target Sinkronisasi:</p>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" wire:model="masterSyncUpd" class="rounded border-border text-primary">
+                                    <span>Sinkronkan Keanggotaan &amp; Nilai STS/SAS UPD (Maks. 2 Pilihan)</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" wire:model="masterSyncSenbud" class="rounded border-border text-primary">
+                                    <span>Sinkronkan Cabang Seni Budaya</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" wire:model="masterSyncMapil" class="rounded border-border text-primary">
+                                    <span>Sinkronkan Mapel Pilihan</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" wire:model="masterAutoPramuka" class="rounded border-border text-primary">
+                                    <span>Auto-Enroll Pramuka (Wajib) Kelas X</span>
+                                </label>
+                                <label class="flex items-center gap-2 cursor-pointer text-amber-700 dark:text-amber-300">
+                                    <input type="checkbox" wire:model="masterReplaceChoices" class="rounded border-border text-primary">
+                                    <span>Ganti pilihan lama jika siswa berpindah UPD/Mapil dari file</span>
+                                </label>
+                            </div>
+
+                            <button type="button" wire:click="downloadMasterTemplate"
+                                    class="btn btn-secondary text-xs flex items-center justify-center gap-2 w-full py-2.5 font-bold">
+                                <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                <span>Unduh Template Master Gabungan (.xlsx)</span>
+                            </button>
                         </div>
-                        <p class="text-xs text-text-secondary mt-1">
-                            Periksa rincian data siswa di bawah ini. Siswa yang sebelumnya terdaftar di UPD pilihan lain akan otomatis dipindahkan ke UPD ini.
-                        </p>
-                    </div>
 
-                    <div class="flex items-center gap-2">
-                        <button type="button" wire:click="cancelImportPreview" class="btn btn-secondary text-xs">
-                            Batal / Upload Ulang
-                        </button>
-                        <button type="button" wire:click="commitImport"
-                                @if($importPreviewData['valid_count'] === 0) disabled @endif
-                                class="btn btn-primary text-xs font-bold py-2 px-4 flex items-center gap-1.5 disabled:opacity-50">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                            <span>OK, Proses Import ({{ $importPreviewData['valid_count'] }} Siswa)</span>
-                        </button>
-                    </div>
-                </div>
+                        <div class="card border border-border p-6 space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12"/></svg>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-text-main">Langkah 2: Unggah File CSV / Excel</h3>
+                                    <p class="text-xs text-text-secondary">Cocok untuk pembaruan awal maupun pengisian nilai SAS di akhir semester.</p>
+                                </div>
+                            </div>
 
-                <!-- KPI Badges Preview -->
-                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    <div class="p-3 rounded-xl bg-surface border border-border text-center">
-                        <p class="text-[11px] text-text-secondary font-medium">Total Baris File</p>
-                        <p class="text-xl font-bold text-text-main">{{ $importPreviewData['total_rows'] }}</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-center">
-                        <p class="text-[11px] text-blue-800 dark:text-blue-300 font-medium">Siswa Baru</p>
-                        <p class="text-xl font-bold text-blue-600 dark:text-blue-400">{{ $importPreviewData['new_count'] }}</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-center">
-                        <p class="text-[11px] text-amber-800 dark:text-amber-300 font-medium">Mutasi dari UPD Lain</p>
-                        <p class="text-xl font-bold text-amber-600 dark:text-amber-400">{{ $importPreviewData['transfer_count'] }}</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-center">
-                        <p class="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">Sudah di UPD Ini</p>
-                        <p class="text-xl font-bold text-emerald-600 dark:text-emerald-400">{{ $importPreviewData['already_count'] }}</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-center">
-                        <p class="text-[11px] text-rose-800 dark:text-rose-300 font-medium">Error / Dilewati</p>
-                        <p class="text-xl font-bold text-rose-600 dark:text-rose-400">{{ $importPreviewData['error_count'] }}</p>
-                    </div>
-                </div>
+                            <div class="space-y-4">
+                                <div class="border-2 border-dashed border-border rounded-xl p-6 text-center hover:border-primary/50 transition">
+                                    <input type="file" wire:model="masterImportFile" accept=".csv,.xlsx,.xls" class="file-input max-w-sm mx-auto">
+                                    <p class="text-[11px] text-text-secondary mt-2">Mendukung .csv, .xlsx, atau .xls (Maks. 8MB). Kolom SAS yang kosong tidak akan menimpa data SAS yang sudah ada.</p>
+                                    @error('masterImportFile') <span class="text-xs text-rose-500 block mt-1">{{ $message }}</span> @enderror
+                                </div>
 
-                @if($importPreviewData['error_count'] > 0)
-                    <div class="p-3 bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl text-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
-                        <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        <span>Ditemukan {{ $importPreviewData['error_count'] }} baris bermasalah (NIS tidak ditemukan atau duplikat). Baris error akan otomatis dilewati saat menekan tombol OK.</span>
+                                <div wire:loading wire:target="masterImportFile" class="text-xs text-blue-600 flex items-center gap-2">
+                                    <svg class="animate-spin h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                    <span>Membaca &amp; memvalidasi file Master Gabungan...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @else
+                    @php $ms = $masterPreviewData['summary']; @endphp
+                    <div class="card border border-border p-6 space-y-5">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-text-main">Preview Import Master Gabungan</h3>
+                                <p class="text-xs text-text-secondary mt-1">
+                                    Periksa hasil pencocokan siswa, normalisasi UPD/Senbud/Mapil, serta predikat STS/SAS sebelum menyimpan.
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button type="button" wire:click="cancelMasterPreview" class="btn btn-secondary text-xs">Batal / Upload Ulang</button>
+                                <button type="button" wire:click="commitMasterImport"
+                                        @if($ms['matched_students'] === 0) disabled @endif
+                                        class="btn btn-primary text-xs font-bold py-2 px-4 flex items-center gap-1.5 disabled:opacity-50">
+                                    <span>OK, Sinkronkan Data ({{ $ms['matched_students'] }} Siswa)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
+                            <div class="p-3 rounded-xl bg-surface border border-border">
+                                <p class="text-[11px] text-text-secondary font-medium">Siswa Cocok</p>
+                                <p class="text-xl font-bold text-emerald-600">{{ $ms['matched_students'] }} / {{ $ms['total_rows'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900">
+                                <p class="text-[11px] text-blue-800 dark:text-blue-300 font-medium">Entri UPD Pilihan</p>
+                                <p class="text-xl font-bold text-blue-600">{{ $ms['upd_entries'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900">
+                                <p class="text-[11px] text-teal-800 dark:text-teal-300 font-medium">Nilai STS / SAS</p>
+                                <p class="text-xl font-bold text-teal-600">{{ $ms['sts_count'] }} / {{ $ms['sas_count'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900">
+                                <p class="text-[11px] text-purple-800 dark:text-purple-300 font-medium">Seni Budaya</p>
+                                <p class="text-xl font-bold text-purple-600">{{ $ms['senbud_entries'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900">
+                                <p class="text-[11px] text-indigo-800 dark:text-indigo-300 font-medium">Mapel Pilihan</p>
+                                <p class="text-xl font-bold text-indigo-600">{{ $ms['mapil_entries'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900">
+                                <p class="text-[11px] text-rose-800 dark:text-rose-300 font-medium">Error</p>
+                                <p class="text-xl font-bold text-rose-600">{{ $ms['error_count'] }}</p>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto border border-border rounded-xl max-h-[480px]">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-surface-hover text-text-secondary uppercase tracking-wider border-b border-border sticky top-0">
+                                    <tr>
+                                        <th class="p-2.5 text-center w-12">Baris</th>
+                                        <th class="p-2.5 w-24">NIS</th>
+                                        <th class="p-2.5">Siswa &amp; Kelas</th>
+                                        <th class="p-2.5">UPD 1 (STS / SAS)</th>
+                                        <th class="p-2.5">UPD 2 (STS / SAS)</th>
+                                        <th class="p-2.5">Seni Budaya</th>
+                                        <th class="p-2.5">Mapel Pilihan</th>
+                                        <th class="p-2.5">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border">
+                                    @foreach($masterPreviewData['rows'] as $row)
+                                        @php
+                                            $u1 = $row['upd_slots'][0] ?? null;
+                                            $u2 = $row['upd_slots'][1] ?? null;
+                                        @endphp
+                                        <tr class="hover:bg-surface-hover/50 {{ !$row['is_valid'] ? 'bg-rose-50/30 dark:bg-rose-950/10' : '' }}">
+                                            <td class="p-2.5 text-center font-mono text-text-secondary">{{ $row['row_num'] }}</td>
+                                            <td class="p-2.5 font-mono font-bold">{{ $row['nis'] ?: '-' }}</td>
+                                            <td class="p-2.5">
+                                                <div class="font-semibold text-text-main">{{ $row['nama_db'] !== '-' ? $row['nama_db'] : $row['nama_file'] }}</div>
+                                                <div class="text-[11px] text-text-secondary">{{ $row['rombel'] }}</div>
+                                            </td>
+                                            <td class="p-2.5">
+                                                @if($u1)
+                                                    <div class="font-semibold text-text-main">{{ $u1['nama'] }}</div>
+                                                    <div class="text-[10px] text-text-secondary">
+                                                        STS: {{ $u1['sts']['predikat'] ?? '-' }} &bull; SAS: {{ $u1['sas']['predikat'] ?? '-' }}
+                                                    </div>
+                                                @else
+                                                    <span class="text-text-secondary">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="p-2.5">
+                                                @if($u2)
+                                                    <div class="font-semibold text-text-main">{{ $u2['nama'] }}</div>
+                                                    <div class="text-[10px] text-text-secondary">
+                                                        STS: {{ $u2['sts']['predikat'] ?? '-' }} &bull; SAS: {{ $u2['sas']['predikat'] ?? '-' }}
+                                                    </div>
+                                                @else
+                                                    <span class="text-text-secondary">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="p-2.5 font-medium">{{ $row['senbud']['nama'] ?? '-' }}</td>
+                                            <td class="p-2.5 font-medium">{{ $row['mapil']['nama'] ?? '-' }}</td>
+                                            <td class="p-2.5">
+                                                @if(!$row['is_valid'])
+                                                    <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 font-semibold">
+                                                        {{ implode('; ', $row['errors']) }}
+                                                    </span>
+                                                @elseif(!empty($row['warnings']))
+                                                    <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-semibold">
+                                                        OK ({{ implode('; ', $row['warnings']) }})
+                                                    </span>
+                                                @else
+                                                    <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-semibold">
+                                                        Valid
+                                                    </span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 @endif
+            @else
+                @if(!$importPreviewData)
+                    <!-- TAMPILAN AWAL: LANGKAH 1 & LANGKAH 2 -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Box 1: Pilih UPD Pilihan & Unduh Template -->
+                        <div class="card border border-border p-6 space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-text-main">Langkah 1: Pilih UPD & Unduh Template</h3>
+                                    <p class="text-xs text-text-secondary">Pilih kegiatan UPD pilihan tujuan yang ingin diisi anggotanya (maks. 2 UPD pilihan aktif per siswa).</p>
+                                </div>
+                            </div>
 
-                <!-- Tabel Baris Preview -->
-                <div class="overflow-x-auto border border-border rounded-xl">
-                    <table class="w-full text-left text-sm">
-                        <thead class="bg-surface-hover/80 text-text-secondary text-xs uppercase tracking-wider border-b border-border">
-                            <tr>
-                                <th class="p-3 text-center w-12">Baris</th>
-                                <th class="p-3 w-32">NIS</th>
-                                <th class="p-3">Nama Siswa (Database)</th>
-                                <th class="p-3 w-36">Kelas / Rombel</th>
-                                <th class="p-3 w-64">Status & Tindakan Mutasi</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-border text-xs">
-                            @forelse($importPreviewData['rows'] as $row)
-                                <tr class="hover:bg-surface-hover/50 {{ !$row['is_valid'] ? 'bg-rose-50/20 dark:bg-rose-950/10' : '' }}">
-                                    <td class="p-3 text-center text-text-secondary font-mono">{{ $row['row_num'] }}</td>
-                                    <td class="p-3 font-mono font-bold {{ !$row['is_valid'] ? 'text-rose-600' : 'text-text-main' }}">
-                                        {{ $row['nis'] ?: '-' }}
-                                    </td>
-                                    <td class="p-3">
-                                        <div class="font-semibold text-text-main">{{ $row['nama_db'] !== '-' ? $row['nama_db'] : ($row['nama_excel'] ?: '-') }}</div>
-                                        @if($row['nama_excel'] && $row['nama_db'] !== '-' && strtolower($row['nama_excel']) !== strtolower($row['nama_db']))
-                                            <div class="text-[10px] text-text-secondary">Di file: {{ $row['nama_excel'] }}</div>
-                                        @endif
-                                    </td>
-                                    <td class="p-3 text-text-secondary font-medium">
-                                        {{ $row['rombel'] }}
-                                    </td>
-                                    <td class="p-3">
-                                        @if($row['status'] === 'new')
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                                Siswa Baru
-                                            </span>
-                                        @elseif($row['status'] === 'transfer')
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" title="{{ $row['label'] }}">
-                                                {{ $row['label'] }}
-                                            </span>
-                                        @elseif($row['status'] === 'already')
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                                Sudah di UPD Ini
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
-                                                {{ $row['label'] }}
-                                            </span>
-                                        @endif
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="5" class="p-8 text-center text-text-secondary">
-                                        Tidak ada baris data yang ditemukan dalam file.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        @endif
+                            <div class="space-y-3">
+                                <div>
+                                    <label class="block text-xs font-semibold mb-1 text-text-main">Pilih Unit Pengembangan Diri (UPD Pilihan) *</label>
+                                    <select wire:model.live="selectedImportEkskulId" class="select w-full text-xs">
+                                        <option value="">-- Pilih UPD Pilihan Tujuan --</option>
+                                        @foreach($choiceEkskuls as $ce)
+                                            <option value="{{ $ce->id }}">{{ $ce->nama }} (Instruktur: {{ $ce->instruktur_display_name }})</option>
+                                        @endforeach
+                                    </select>
+                                    <p class="text-[11px] text-text-secondary mt-1">
+                                        Catatan: Siswa yang baru mengikuti 1 UPD pilihan akan otomatis didaftarkan ke UPD ke-2 tanpa memutus UPD ke-1.
+                                    </p>
+                                </div>
+
+                                <div class="p-3.5 bg-surface-hover rounded-xl text-xs space-y-1.5 border border-border">
+                                    <p class="font-bold text-text-main">Format Template Sederhana (2 Kolom):</p>
+                                    <ul class="list-disc list-inside text-text-secondary space-y-1">
+                                        <li><strong>Kolom A:</strong> NIS (NIPD siswa yang terdaftar di sekolah).</li>
+                                        <li><strong>Kolom B:</strong> Nama Siswa.</li>
+                                        <li>Isi data mulai dari baris ke-5 dan simpan file dalam format .xlsx atau .xls.</li>
+                                    </ul>
+                                </div>
+
+                                <button wire:click="downloadTemplatePerEkskul"
+                                        @if(!$selectedImportEkskulId) disabled @endif
+                                        class="btn btn-secondary text-xs flex items-center justify-center gap-2 w-full py-2.5 font-bold disabled:opacity-50">
+                                    <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                    <span>Unduh Template Excel UPD Terpilih</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Box 2: Upload File Excel -->
+                        <div class="card border border-border p-6 space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12"/></svg>
+                                </div>
+                                <div>
+                                    <h3 class="text-base font-bold text-text-main">Langkah 2: Unggah File Excel</h3>
+                                    <p class="text-xs text-text-secondary">Pilih file Excel yang telah Anda isi data NIS siswa.</p>
+                                </div>
+                            </div>
+
+                            @if(!$selectedImportEkskulId)
+                                <div class="p-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl text-amber-800 dark:text-amber-300 text-xs">
+                                    Silakan pilih UPD Pilihan pada <strong>Langkah 1</strong> terlebih dahulu sebelum mengunggah file.
+                                </div>
+                            @else
+                                <div class="space-y-4">
+                                    <div class="border-2 border-dashed border-border rounded-xl p-6 text-center hover:border-primary/50 transition">
+                                        <input type="file" wire:model="importFile" accept=".xlsx,.xls,.csv" class="file-input max-w-sm mx-auto">
+                                        <p class="text-[11px] text-text-secondary mt-2">Mendukung format .xlsx, .xls, atau .csv (Maksimal 5MB)</p>
+                                        @error('importFile') <span class="text-xs text-rose-500 block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+
+                                    <div wire:loading wire:target="importFile" class="text-xs text-blue-600 flex items-center gap-2">
+                                        <svg class="animate-spin h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                        <span>Membaca dan memverifikasi isi file Excel... mohon tunggu sebentar.</span>
+                                    </div>
+
+                                    <p class="text-xs text-text-secondary">
+                                        Setelah file dipilih, sistem akan langsung menampilkan <strong>Preview & Validasi Cek Error</strong> sebelum data disimpan.
+                                    </p>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                @else
+                    <!-- TAMPILAN PREVIEW & VALIDASI ERROR SEBELUM COMMIT -->
+                    <div class="card border border-border p-6 space-y-5">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-4">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="w-3 h-3 rounded-full bg-blue-500"></span>
+                                    <h3 class="text-lg font-bold text-text-main">
+                                        Preview Import Anggota: {{ $importPreviewData['target_ekskul_nama'] }}
+                                    </h3>
+                                </div>
+                                <p class="text-xs text-text-secondary mt-1">
+                                    Siswa yang baru memiliki 1 UPD pilihan akan tetap aktif di UPD pertamanya (maksimal 2 UPD pilihan aktif per siswa).
+                                </p>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <button type="button" wire:click="cancelImportPreview" class="btn btn-secondary text-xs">
+                                    Batal / Upload Ulang
+                                </button>
+                                <button type="button" wire:click="commitImport"
+                                        @if($importPreviewData['valid_count'] === 0) disabled @endif
+                                        class="btn btn-primary text-xs font-bold py-2 px-4 flex items-center gap-1.5 disabled:opacity-50">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                    <span>OK, Proses Import ({{ $importPreviewData['valid_count'] }} Siswa)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                            <div class="p-3 rounded-xl bg-surface border border-border text-center">
+                                <p class="text-[11px] text-text-secondary font-medium">Total Baris File</p>
+                                <p class="text-xl font-bold text-text-main">{{ $importPreviewData['total_rows'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-center">
+                                <p class="text-[11px] text-blue-800 dark:text-blue-300 font-medium">Siswa Baru (UPD ke-1)</p>
+                                <p class="text-xl font-bold text-blue-600 dark:text-blue-400">{{ $importPreviewData['new_count'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 text-center">
+                                <p class="text-[11px] text-indigo-800 dark:text-indigo-300 font-medium">Tambah UPD ke-2</p>
+                                <p class="text-xl font-bold text-indigo-600 dark:text-indigo-400">{{ $importPreviewData['second_count'] ?? 0 }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-center">
+                                <p class="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">Sudah di UPD Ini</p>
+                                <p class="text-xl font-bold text-emerald-600 dark:text-emerald-400">{{ $importPreviewData['already_count'] }}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-center">
+                                <p class="text-[11px] text-rose-800 dark:text-rose-300 font-medium">Error / Batas Maks.</p>
+                                <p class="text-xl font-bold text-rose-600 dark:text-rose-400">{{ $importPreviewData['error_count'] }}</p>
+                            </div>
+                        </div>
+
+                        @if($importPreviewData['error_count'] > 0)
+                            <div class="p-3 bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl text-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
+                                <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                <span>Ditemukan {{ $importPreviewData['error_count'] }} baris bermasalah (NIS tidak ditemukan, duplikat, atau sudah mencapai batas maks. 2 UPD pilihan). Baris tersebut otomatis dilewati.</span>
+                            </div>
+                        @endif
+
+                        <div class="overflow-x-auto border border-border rounded-xl">
+                            <table class="w-full text-left text-sm">
+                                <thead class="bg-surface-hover/80 text-text-secondary text-xs uppercase tracking-wider border-b border-border">
+                                    <tr>
+                                        <th class="p-3 text-center w-12">Baris</th>
+                                        <th class="p-3 w-32">NIS</th>
+                                        <th class="p-3">Nama Siswa (Database)</th>
+                                        <th class="p-3 w-36">Kelas / Rombel</th>
+                                        <th class="p-3 w-72">Status Keanggotaan</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border text-xs">
+                                    @forelse($importPreviewData['rows'] as $row)
+                                        <tr class="hover:bg-surface-hover/50 {{ !$row['is_valid'] ? 'bg-rose-50/20 dark:bg-rose-950/10' : '' }}">
+                                            <td class="p-3 text-center text-text-secondary font-mono">{{ $row['row_num'] }}</td>
+                                            <td class="p-3 font-mono font-bold {{ !$row['is_valid'] ? 'text-rose-600' : 'text-text-main' }}">
+                                                {{ $row['nis'] ?: '-' }}
+                                            </td>
+                                            <td class="p-3">
+                                                <div class="font-semibold text-text-main">{{ $row['nama_db'] !== '-' ? $row['nama_db'] : ($row['nama_excel'] ?: '-') }}</div>
+                                                @if($row['nama_excel'] && $row['nama_db'] !== '-' && strtolower($row['nama_excel']) !== strtolower($row['nama_db']))
+                                                    <div class="text-[10px] text-text-secondary">Di file: {{ $row['nama_excel'] }}</div>
+                                                @endif
+                                            </td>
+                                            <td class="p-3 text-text-secondary font-medium">
+                                                {{ $row['rombel'] }}
+                                            </td>
+                                            <td class="p-3">
+                                                @if($row['status'] === 'new')
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                                                        {{ $row['label'] }}
+                                                    </span>
+                                                @elseif($row['status'] === 'new_second')
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300" title="{{ $row['label'] }}">
+                                                        {{ $row['label'] }}
+                                                    </span>
+                                                @elseif($row['status'] === 'already')
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                                        Sudah di UPD Ini
+                                                    </span>
+                                                @else
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                                                        {{ $row['label'] }}
+                                                    </span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="5" class="p-8 text-center text-text-secondary">
+                                                Tidak ada baris data yang ditemukan dalam file.
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                @endif
+            @endif
+        </div>
     @endif
 
     <!-- Modal Tambah Anggota Manual -->
