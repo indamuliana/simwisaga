@@ -23,9 +23,9 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <!-- Kolom Utama (8 Kolom) -->
         <div class="lg:col-span-8 space-y-4">
-            @hasanyrole('Super Admin|Kepala Sekolah|Kesiswaan|Kurikulum|Operator|Tata Usaha|Guru')
+            @if($showExecutiveSummary)
                 @livewire(\App\Core\Livewire\ExecutiveSummaryWidget::class)
-            @endhasanyrole
+            @endif
 
             @if($showHafalanWidget)
                 @livewire(\App\Modules\Kepesantrenan\Livewire\WidgetHafalanDashboard::class)

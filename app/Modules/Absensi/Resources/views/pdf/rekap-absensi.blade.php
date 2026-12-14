@@ -38,8 +38,8 @@
         }
         .kop-image {
             width: 100%;
-            max-height: 80px;
-            object-fit: contain;
+            height: auto;
+            display: block;
         }
         .kop-text-yayasan {
             font-size: 9.5pt;

@@ -244,6 +244,7 @@
                             <th class="px-3.5 py-3 text-center">NIS</th>
                             <th class="px-4 py-3">Nama Siswa</th>
                             <th class="px-3 py-3 text-center">Rombel</th>
+                            <th class="px-3.5 py-3 text-center">Presensi (%)</th>
                             <th class="px-3 py-3 text-center font-bold text-emerald-600 dark:text-emerald-400">H</th>
                             <th class="px-3 py-3 text-center font-bold text-amber-600 dark:text-amber-400">S</th>
                             <th class="px-3 py-3 text-center font-bold text-blue-600 dark:text-blue-400">I</th>
@@ -251,7 +252,6 @@
                             <th class="px-3.5 py-3">Tanggal S</th>
                             <th class="px-3.5 py-3">Tanggal I</th>
                             <th class="px-3.5 py-3">Tanggal A</th>
-                            <th class="px-3.5 py-3 text-center">Presensi (%)</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border/60">
@@ -268,6 +268,15 @@
                                     @endif
                                 </td>
                                 <td class="px-3 py-2.5 text-center text-text-secondary">{{ $row['rombel'] }}</td>
+                                <td class="px-3 py-2.5 text-center">
+                                    @php
+                                        $p = $row['persentase_numeric'];
+                                        $badgeColor = $p >= 90 ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40' : ($p >= 75 ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40' : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40');
+                                    @endphp
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold {{ $badgeColor }}">
+                                        {{ $row['persentase'] }}
+                                    </span>
+                                </td>
                                 <td class="px-3 py-2.5 text-center font-bold text-emerald-600 dark:text-emerald-400">{{ $row['h'] }}</td>
                                 <td class="px-3 py-2.5 text-center font-semibold text-amber-600 dark:text-amber-400">{{ $row['s'] }}</td>
                                 <td class="px-3 py-2.5 text-center font-semibold text-blue-600 dark:text-blue-400">{{ $row['i'] }}</td>
@@ -284,15 +293,6 @@
                                 <td class="px-3.5 py-2.5 text-[11px] text-text-secondary font-mono">{{ $row['tgl_i'] }}</td>
                                 <td class="px-3.5 py-2.5 text-[11px] font-mono {{ $row['a'] >= 3 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-text-secondary' }}">
                                     {{ $row['tgl_a'] }}
-                                </td>
-                                <td class="px-3 py-2.5 text-center">
-                                    @php
-                                        $p = $row['persentase_numeric'];
-                                        $badgeColor = $p >= 90 ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40' : ($p >= 75 ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40' : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40');
-                                    @endphp
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold {{ $badgeColor }}">
-                                        {{ $row['persentase'] }}
-                                    </span>
                                 </td>
                             </tr>
                         @endforeach

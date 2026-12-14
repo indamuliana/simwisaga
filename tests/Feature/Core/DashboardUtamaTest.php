@@ -373,6 +373,15 @@ class DashboardUtamaTest extends TestCase
 
         Livewire::actingAs($this->guru)
             ->test(WidgetKontrakGtk::class)
+            ->assertSee('Pak Kontrak Segera Habis')
+            ->assertSee('20 hr lagi');
+
+        Livewire::actingAs($this->siswaRegulerUser)
+            ->test(WidgetKontrakGtk::class)
+            ->assertDontSee('Pak Kontrak Segera Habis');
+
+        Livewire::actingAs($this->ortuUser)
+            ->test(WidgetKontrakGtk::class)
             ->assertDontSee('Pak Kontrak Segera Habis');
 
         // Sorotan Prestasi Terbaru (semua akun)
@@ -409,5 +418,69 @@ class DashboardUtamaTest extends TestCase
             ->test(WidgetUpcomingEvents::class)
             ->assertSee('Hari Libur KBM Terdekat')
             ->assertSee('Libur Semester Ganjil');
+    }
+
+    public function test_semua_akun_non_siswa_dan_ortu_melihat_data_lengkap_di_dashboard(): void
+    {
+        $ekskulUser = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
+        $ekskulUser->assignRole('Instruktur Ekskul');
+
+        AbsensiHarian::create([
+            'tanggal' => now()->toDateString(),
+            'siswa_id' => $this->siswaReg->id,
+            'rombel_id' => $this->rombelX->id,
+            'semester_id' => $this->semester->id,
+            'status' => StatusAbsensi::HADIR->value,
+        ]);
+
+        // Akun staf non-pimpinan (Instruktur Ekskul) me-render semua widget data di /dashboard
+        $this->actingAs($ekskulUser)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSeeLivewire(ExecutiveSummaryWidget::class)
+            ->assertSeeLivewire(WidgetHafalanDashboard::class)
+            ->assertSeeLivewire(WidgetKeuanganDashboard::class)
+            ->assertSee('Ulang Tahun Pekan Ini')
+            ->assertSee('Sorotan Prestasi Terbaru')
+            ->assertSee('Perlu Tindakan');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(ExecutiveSummaryWidget::class)
+            ->assertSee('Siswa Aktif')
+            ->assertSee('Tren Kehadiran Siswa')
+            ->assertSee('1 siswa belum diabsen');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(WidgetKeuanganDashboard::class)
+            ->assertSee('Ringkasan Keuangan');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(WidgetHafalanDashboard::class)
+            ->assertSee("Informasi Hafalan Al-Qur'an", false);
+
+        // Siswa Reguler dan Orang Tua tetap tidak melihat data internal staf di /dashboard
+        $this->actingAs($this->siswaRegulerUser)->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSeeLivewire(ExecutiveSummaryWidget::class)
+            ->assertDontSeeLivewire(WidgetHafalanDashboard::class)
+            ->assertDontSeeLivewire(WidgetKeuanganDashboard::class)
+            ->assertDontSee('Tidak ada antrean verifikasi yang menunggu');
+
+        $this->actingAs($this->ortuUser)->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSeeLivewire(ExecutiveSummaryWidget::class)
+            ->assertDontSeeLivewire(WidgetHafalanDashboard::class)
+            ->assertDontSeeLivewire(WidgetKeuanganDashboard::class)
+            ->assertDontSee('Tidak ada antrean verifikasi yang menunggu');
+
+        Livewire::actingAs($this->siswaRegulerUser)
+            ->test(WidgetAntreanVerifikasi::class)
+            ->assertDontSee('Perlu Tindakan');
+
+        Livewire::actingAs($this->ortuUser)
+            ->test(WidgetAntreanVerifikasi::class)
+            ->assertDontSee('Perlu Tindakan');
     }
 }

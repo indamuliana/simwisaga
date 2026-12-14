@@ -39,6 +39,10 @@ class ExecutiveSummaryWidget extends Component
     public function render(DashboardAbsensiService $absensiService)
     {
         $user = auth()->user();
+        if (! $user || ! $user->canViewFullDashboard()) {
+            return '<div></div>';
+        }
+
         $semester = AcademicContext::currentSemester();
         $semesterId = $semester?->id;
         $tahunAjaran = AcademicContext::currentTahunAjaran();
@@ -74,6 +78,7 @@ class ExecutiveSummaryWidget extends Component
             'rombel_id' => $this->rombelId,
             'rayon_id' => $this->rayonId,
             'chart_range' => $this->chartRange,
+            'ignore_scope' => true,
         ]);
 
         // Progres kepatuhan input rombel khusus hari ini agar status pagi selalu akurat
@@ -85,6 +90,7 @@ class ExecutiveSummaryWidget extends Component
                 'rombel_id' => $this->rombelId,
                 'rayon_id' => $this->rayonId,
                 'chart_range' => '7d',
+                'ignore_scope' => true,
             ])['progress_rombel'];
 
         $todayBelumSiswa = array_sum(array_column($todayCompliance['items'], 'belum_absen'));
@@ -94,7 +100,7 @@ class ExecutiveSummaryWidget extends Component
         ));
 
         $kpiAbsen = $absensiData['kpi'];
-        $filterOptions = $absensiService->getFilterOptions($user);
+        $filterOptions = $absensiService->getFilterOptions($user, true);
 
         // 3. Kesiapan Rapor 9M
         $penugasans = PenugasanMengajar::with('rombel')

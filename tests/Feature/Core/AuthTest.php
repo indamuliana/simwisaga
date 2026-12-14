@@ -15,7 +15,11 @@ class AuthTest extends TestCase
 
     public function test_halaman_login_tampil(): void
     {
-        $this->get('/login')->assertOk()->assertSee('SIRAGA');
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('SIRAGA')
+            ->assertSee('showPassword', false)
+            ->assertSee('Lihat password');
     }
 
     public function test_halaman_depan_landing_page_tampil(): void

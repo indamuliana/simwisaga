@@ -15,12 +15,7 @@ class WidgetKeuanganDashboard extends Component
     public function render()
     {
         $user = auth()->user();
-        $canView = $user !== null && (
-            $user->isSuperAdmin()
-            || $user->hasAnyRole(['Kepala Sekolah', 'Bendahara', 'Tata Usaha'])
-            || $user->can('keuangan.lihat')
-            || $user->can('keuangan.laporan')
-        );
+        $canView = $user !== null && $user->canViewFullDashboard();
 
         if (! $canView) {
             return '<div></div>';

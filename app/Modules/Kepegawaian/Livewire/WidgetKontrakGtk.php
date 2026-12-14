@@ -11,10 +11,7 @@ class WidgetKontrakGtk extends Component
     public function render()
     {
         $user = auth()->user();
-        $canView = $user !== null && (
-            $user->isSuperAdmin()
-            || $user->hasAnyRole(['Kepala Sekolah', 'Tata Usaha'])
-        );
+        $canView = $user !== null && $user->canViewFullDashboard();
 
         if (! $canView) {
             return '<div></div>';

@@ -146,4 +146,101 @@ class AbsensiModuleTest extends TestCase
             ->test(\App\Modules\Absensi\Livewire\WidgetPeringatanAlpa::class)
             ->assertOk();
     }
+
+    public function test_kolom_presensi_persen_berada_setelah_rombel_sebelum_h_di_rekap_absensi(): void
+    {
+        $tahunAjaran = \App\Modules\Akademik\Models\TahunAjaran::create([
+            'nama' => '2026/2027',
+            'is_active' => true,
+        ]);
+        $semester = Semester::create([
+            'tahun_ajaran_id' => $tahunAjaran->id,
+            'semester' => 'ganjil',
+            'is_active' => true,
+        ]);
+        $jurusan = \App\Modules\Akademik\Models\Jurusan::create([
+            'kode' => 'PPLG', 'nama' => 'PPLG',
+        ]);
+        $rombel = Rombel::create([
+            'nama' => 'XI PPLG 2',
+            'tingkat' => 'XI',
+            'jurusan_id' => $jurusan->id,
+            'tahun_ajaran_id' => $tahunAjaran->id,
+        ]);
+        $siswa = Siswa::create([
+            'nama' => 'Budi Santoso',
+            'nipd' => '998877',
+            'nisn' => '00998877',
+            'jk' => 'L',
+            'status' => 'aktif',
+            'tanggal_lahir' => '2007-05-10',
+            'rombel_id' => $rombel->id,
+        ]);
+        AbsensiHarian::create([
+            'tanggal' => '2026-12-07',
+            'siswa_id' => $siswa->id,
+            'rombel_id' => $rombel->id,
+            'semester_id' => $semester->id,
+            'status' => StatusAbsensi::HADIR->value,
+            'diinput_oleh' => $this->admin->id,
+        ]);
+
+        $component = \Livewire\Livewire::actingAs($this->admin)
+            ->test(\App\Modules\Absensi\Livewire\RekapAbsensiIndex::class)
+            ->set('tgl_mulai', '2026-12-07')
+            ->set('tgl_selesai', '2026-12-08')
+            ->assertOk()
+            ->assertSeeInOrder(['Rombel', 'Presensi (%)', 'H', 'S', 'I', 'A', 'Tanggal S', 'Tanggal I', 'Tanggal A'])
+            ->assertSeeInOrder(['Budi Santoso', 'XI PPLG 2', '50%']);
+
+        $html = $component->html();
+        $this->assertMatchesRegularExpression(
+            '/<td[^>]*>\s*XI PPLG 2\s*<\/td>\s*<td[^>]*>.*?50%.*?<\/td>\s*<td[^>]*>\s*1\s*<\/td>/s',
+            $html
+        );
+    }
+
+    public function test_rasio_kop_surat_di_pdf_rekap_absensi_tetap_proporsional(): void
+    {
+        $dir = public_path('storage/sekolah');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $tmpPath = $dir . '/phpunit_kop_ratio_test.png';
+        $img = imagecreatetruecolor(540, 88);
+        imagepng($img, $tmpPath);
+        imagedestroy($img);
+
+        try {
+            $school = \App\Modules\Sistem\Models\School::create([
+                'nama' => 'SMK Wikrama 1 Garut',
+                'kop_surat_path' => 'sekolah/phpunit_kop_ratio_test.png',
+            ]);
+
+            $data = app(\App\Modules\Absensi\Services\RekapAbsensiService::class)->getRekapData([]);
+            $data['school'] = $school;
+
+            $pdfBytes = \Barryvdh\DomPDF\Facade\Pdf::loadView('absensi::pdf.rekap-absensi', $data)
+                ->setPaper('A4', 'landscape')
+                ->output();
+
+            $this->assertStringStartsWith('%PDF-', $pdfBytes);
+
+            preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdfBytes, $streams);
+            $matchedRatio = null;
+            foreach ($streams[1] as $stream) {
+                $uncompressed = @gzuncompress($stream);
+                if ($uncompressed && preg_match('/(\d+(?:\.\d+)?)\s+0\s+0\s+(\d+(?:\.\d+)?)\s+[\d.]+\s+[\d.]+\s+cm\s+\/I1 Do/', $uncompressed, $m)) {
+                    $matchedRatio = (float) $m[1] / (float) $m[2];
+                    break;
+                }
+            }
+
+            $this->assertNotNull($matchedRatio, 'Dimensi gambar kop surat tidak ditemukan di stream PDF.');
+            $this->assertEqualsWithDelta(540 / 88, $matchedRatio, 0.05);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
 }

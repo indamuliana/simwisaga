@@ -20,11 +20,7 @@ class WidgetHafalanDashboard extends Component
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->hasAnyRole(['Kepala Sekolah', 'Kesiswaan', 'Kurikulum', 'Operator', 'Tata Usaha', 'Guru'])) {
-            return true;
-        }
-
-        if ($user->can('pesantren.rekap.lihat') || $user->can('pesantren.hafalan.lihat') || $user->can('pesantren.hafalan.input')) {
+        if ($user->canViewFullDashboard()) {
             return true;
         }
 

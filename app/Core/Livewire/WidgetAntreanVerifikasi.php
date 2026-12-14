@@ -15,76 +15,48 @@ class WidgetAntreanVerifikasi extends Component
     public function render()
     {
         $user = auth()->user();
-        if (! $user) {
+        if (! $user || ! $user->canViewFullDashboard()) {
             return '<div></div>';
         }
 
-        $queues = [];
-        $allow = fn (string $perm): bool => $user->isSuperAdmin() || $user->can($perm);
-
-        if ($allow('kesiswaan.siswa.edit')) {
-            $count = PengajuanPerbaikanDataSiswa::where('status', PengajuanPerbaikanDataSiswa::STATUS_MENUNGGU)->count();
-            $queues[] = [
+        $queues = [
+            [
                 'label' => 'Perbaikan Data Siswa',
-                'count' => $count,
+                'count' => PengajuanPerbaikanDataSiswa::where('status', PengajuanPerbaikanDataSiswa::STATUS_MENUNGGU)->count(),
                 'route' => route('kesiswaan.verifikasi-perbaikan'),
                 'color' => 'blue',
-            ];
-        }
-
-        if ($allow('beasiswa_ota.kelola')) {
-            $count = PengajuanBeasiswa::where('status', PengajuanBeasiswa::STATUS_MENUNGGU)->count();
-            $queues[] = [
+            ],
+            [
                 'label' => 'Pengajuan Beasiswa OTA',
-                'count' => $count,
+                'count' => PengajuanBeasiswa::where('status', PengajuanBeasiswa::STATUS_MENUNGGU)->count(),
                 'route' => route('beasiswa-ota.verifikasi-pengajuan'),
                 'color' => 'purple',
-            ];
-        }
-
-        if ($allow('keuangan.verifikasi')) {
-            $count = PembayaranOnline::where('status', 'menunggu')->count();
-            $queues[] = [
+            ],
+            [
                 'label' => 'Verifikasi Pembayaran Online',
-                'count' => $count,
+                'count' => PembayaranOnline::where('status', 'menunggu')->count(),
                 'route' => route('keuangan.verifikasi'),
                 'color' => 'emerald',
-            ];
-        }
-
-        if ($allow('prestasi.verifikasi')) {
-            $count = Prestasi::pending()->count();
-            $queues[] = [
+            ],
+            [
                 'label' => 'Verifikasi Prestasi Siswa',
-                'count' => $count,
+                'count' => Prestasi::pending()->count(),
                 'route' => route('prestasi.verifikasi'),
                 'color' => 'amber',
-            ];
-        }
-
-        if ($allow('sarpras.pengajuan.lihat')) {
-            $count = Pengajuan::whereIn('status', ['Diajukan', 'Review Sarpras'])->count();
-            $queues[] = [
+            ],
+            [
                 'label' => 'Pengajuan Sarpras',
-                'count' => $count,
+                'count' => Pengajuan::whereIn('status', ['Diajukan', 'Review Sarpras'])->count(),
                 'route' => route('sarpras.pengajuan'),
                 'color' => 'indigo',
-            ];
-        }
-
-        if ($allow('sarpras.peminjaman.lihat')) {
-            $count = Peminjaman::where('status', 'Terlambat')->count();
-            $queues[] = [
+            ],
+            [
                 'label' => 'Peminjaman Aset Terlambat',
-                'count' => $count,
+                'count' => Peminjaman::where('status', 'Terlambat')->count(),
                 'route' => route('sarpras.peminjaman'),
                 'color' => 'rose',
-            ];
-        }
-
-        if (empty($queues)) {
-            return '<div></div>';
-        }
+            ],
+        ];
 
         $totalPending = array_sum(array_column($queues, 'count'));
 

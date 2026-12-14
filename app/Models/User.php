@@ -56,6 +56,15 @@ class User extends Authenticatable implements Auditable
         return $this->hasRole(self::SUPER_ADMIN_ROLE);
     }
 
+    /**
+     * Semua akun staf/non-portal berhak melihat data lengkap di /dashboard,
+     * kecuali akun Siswa dan Orang Tua.
+     */
+    public function canViewFullDashboard(): bool
+    {
+        return $this->isSuperAdmin() || ! $this->hasAnyRole(['Siswa', 'Orang Tua']);
+    }
+
     public function pegawai(): HasOne
     {
         return $this->hasOne(Pegawai::class);

@@ -25,13 +25,10 @@ class Dashboard extends Component
             'tahunAjaranNama' => $tahunAjaran?->nama ?? '-',
             'semesterNama' => $semester ? ucfirst($semester->semester) : '-',
             'quickActions' => $this->resolveQuickActions($user),
+            'showExecutiveSummary' => $user->canViewFullDashboard(),
             'showHafalanWidget' => WidgetHafalanDashboard::canView($user),
-            'showKeuanganWidget' => $user->isSuperAdmin()
-                || $user->hasAnyRole(['Kepala Sekolah', 'Bendahara', 'Tata Usaha'])
-                || $user->can('keuangan.lihat')
-                || $user->can('keuangan.laporan'),
-            'showKontrakGtkWidget' => $user->isSuperAdmin()
-                || $user->hasAnyRole(['Kepala Sekolah', 'Tata Usaha']),
+            'showKeuanganWidget' => $user->canViewFullDashboard(),
+            'showKontrakGtkWidget' => $user->canViewFullDashboard(),
         ]);
     }
 

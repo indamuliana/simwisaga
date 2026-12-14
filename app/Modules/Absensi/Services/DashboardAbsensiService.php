@@ -20,13 +20,13 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardAbsensiService
 {
-    public function resolveAccessScope(?User $user): array
+    public function resolveAccessScope(?User $user, bool $ignoreScope = false): array
     {
         if (! $user) {
             return ['all' => false, 'rombel_ids' => [], 'rayon_ids' => []];
         }
 
-        if ($user->isSuperAdmin() || $user->hasRole(['Kesiswaan', 'Kepala Sekolah', 'Kurikulum', 'Operator'])) {
+        if ($ignoreScope || $user->isSuperAdmin() || $user->hasRole(['Kesiswaan', 'Kepala Sekolah', 'Kurikulum', 'Operator'])) {
             return ['all' => true, 'rombel_ids' => [], 'rayon_ids' => []];
         }
 
@@ -82,7 +82,7 @@ class DashboardAbsensiService
 
     public function buildDashboardData(?User $user, array $filters): array
     {
-        $scope = $this->resolveAccessScope($user);
+        $scope = $this->resolveAccessScope($user, (bool) ($filters['ignore_scope'] ?? false));
         $tanggal = $this->normalizeDate($filters['tanggal'] ?? null);
         $chartRange = $filters['chart_range'] ?? '7d';
         $tahunAjaranId = AcademicContext::currentTahunAjaran()?->id;
@@ -127,9 +127,9 @@ class DashboardAbsensiService
         ];
     }
 
-    public function getFilterOptions(?User $user): array
+    public function getFilterOptions(?User $user, bool $ignoreScope = false): array
     {
-        $scope = $this->resolveAccessScope($user);
+        $scope = $this->resolveAccessScope($user, $ignoreScope);
         $activeTa = AcademicContext::currentTahunAjaran();
 
         if ($scope['all']) {
