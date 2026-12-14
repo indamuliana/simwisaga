@@ -143,7 +143,8 @@ Route::redirect('/rapor', '/rapor/wikrama')->name('rapor.index');
         }
 
         $pdf = Pdf::loadView('rapor::pdf.pemerintah-nilai', compact('studentsData'))
-            ->setPaper('A4', 'portrait');
+            ->setPaper('A4', 'portrait')
+            ->setOption(['isPhpEnabled' => true]);
 
         $filename = 'Rapor_Pemerintah_Massal_' . ($scope === 'rayon' ? 'Rayon_' : 'Rombel_') . $targetId . '.pdf';
         return $pdf->stream($filename);
@@ -228,7 +229,8 @@ Route::redirect('/rapor', '/rapor/wikrama')->name('rapor.index');
         ];
 
         $pdf = Pdf::loadView('rapor::pdf.pemerintah-nilai', compact('studentsData'))
-            ->setPaper('A4', 'portrait');
+            ->setPaper('A4', 'portrait')
+            ->setOption(['isPhpEnabled' => true]);
 
         return $pdf->stream('Rapor_Pemerintah_Sem_' . $semester->semester . '_' . $siswa->nisn . '.pdf');
     };

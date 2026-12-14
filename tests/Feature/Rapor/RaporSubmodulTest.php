@@ -26,6 +26,7 @@ use App\Modules\SeniBudaya\Models\SeniBudaya;
 use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\Sistem\Models\PeriodeRapor;
 use App\Modules\Sistem\Models\School;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Database\Seeders\AkademikInitialSeeder;
 use Database\Seeders\ProgramInitialSeeder;
 use Database\Seeders\RolesSeeder;
@@ -422,23 +423,56 @@ class RaporSubmodulTest extends TestCase
             'kepala_sekolah_nip' => '198001012010011001',
         ]);
 
+        $manyRows = collect();
+        for ($i = 1; $i <= 26; $i++) {
+            $manyRows->push((object) [
+                'mapel_nama' => "Mata Pelajaran Pengujian {$i}",
+                'nilai_akhir' => 80 + ($i % 15),
+                'predikat' => 'Baik',
+                'deskripsi_manual' => null,
+                'deskripsi_tertinggi' => "Menunjukkan penguasaan kompetensi yang sangat baik pada materi pembelajaran modul ke-{$i} serta mampu menerapkannya dalam praktik.",
+                'deskripsi_terendah' => "Perlu peningkatan ketelitian pada evaluasi proyek ke-{$i}.",
+            ]);
+        }
         $groupedAcademic = collect([
-            'A. Mata Pelajaran Umum' => collect([
-                (object) [
-                    'mapel_nama' => 'Bahasa Indonesia',
-                    'nilai_akhir' => 88,
-                    'predikat' => 'Sangat Baik',
-                    'deskripsi_manual' => null,
-                    'deskripsi_tertinggi' => 'Mampu menganalisis teks secara kritis.',
-                    'deskripsi_terendah' => '',
-                ],
-            ]),
+            'A. Mata Pelajaran Umum' => $manyRows,
         ]);
 
-        $renderAndAssert = function (Semester $semester, string $expectedSemesterLabel) use ($sekolah, $groupedAcademic) {
+        $extractPagesText = static function (array $studentsData): array {
+            $dompdf = Pdf::loadView('rapor::pdf.pemerintah-nilai', compact('studentsData'))
+                ->setPaper('A4', 'portrait')
+                ->setOption(['isPhpEnabled' => true])
+                ->getDomPDF();
+            $dompdf->render();
+            $cpdf = $dompdf->getCanvas()->get_cpdf();
+            $pages = [];
+            foreach ($cpdf->objects as $obj) {
+                if (($obj['t'] ?? '') === 'page') {
+                    $pageText = '';
+                    foreach ((array) ($obj['info']['contents'] ?? []) as $cid) {
+                        $stream = $cpdf->objects[$cid]['c'] ?? '';
+                        $filter = (string) ($cpdf->objects[$cid]['info']['Filter'] ?? '');
+                        if (str_contains($filter, 'FlateDecode')) {
+                            $decoded = @gzuncompress($stream);
+                            if ($decoded !== false) {
+                                $stream = $decoded;
+                            }
+                        }
+                        $stream = str_replace(['\\(', '\\)', "\\'"], ['(', ')', "'"], $stream);
+                        $pageText .= $stream . "\n";
+                    }
+                    $pages[] = $pageText;
+                }
+            }
+
+            return $pages;
+        };
+
+        $renderAndAssert = function (Semester $semester, string $expectedSemesterLabel) use ($sekolah, $groupedAcademic, $extractPagesText) {
+            $siswa = $this->siswa1->load(['rombel.jurusan', 'rombel.waliKelas', 'riwayatAkademiks']);
             $studentsData = [
                 [
-                    'siswa' => $this->siswa1->load(['rombel.jurusan', 'rombel.waliKelas', 'riwayatAkademiks']),
+                    'siswa' => $siswa,
                     'semester' => $semester->load('tahunAjaran'),
                     'sekolah' => $sekolah,
                     'tanggal' => '2026-12-18',
@@ -450,41 +484,23 @@ class RaporSubmodulTest extends TestCase
                 ],
             ];
 
+            // 1. Verifikasi HTML dasar
             $html = view('rapor::pdf.pemerintah-nilai', compact('studentsData'))->render();
 
-            // Kop surat dihapus
             $this->assertStringNotContainsString('header-kop-banner', $html);
             $this->assertStringNotContainsString('header-kop-fallback', $html);
             $this->assertStringNotContainsString('Kop Surat', $html);
 
-            // Judul dokumen
-            $this->assertStringContainsString('<div class="title">LAPORAN HASIL BELAJAR</div>', $html);
+            $this->assertStringNotContainsString('<div class="title">LAPORAN HASIL BELAJAR</div>', $html);
             $this->assertStringNotContainsString('LAPORAN HASIL BELAJAR PESERTA DIDIK', $html);
-
-            // Identitas kiri & kanan
-            $this->assertStringContainsString('Nama', $html);
-            $this->assertStringContainsString('NIS/NISN', $html);
-            $this->assertStringContainsString('2026101 / 0012345671', $html);
-            $this->assertStringContainsString('Sekolah', $html);
-            $this->assertStringContainsString('SMK Wikrama 1 Garut', $html);
-            $this->assertStringContainsString('Alamat', $html);
-            $this->assertStringContainsString('Jl Ottista Desa Pasawahan', $html);
             $this->assertStringNotContainsString('Kompetensi Keahlian', $html);
             $this->assertStringNotContainsString('Jl. Alamat DB Yang Tidak Boleh Muncul', $html);
 
-            $this->assertStringContainsString('Kelas', $html);
-            $this->assertStringContainsString('Fase', $html);
-            $this->assertStringContainsString('Semester', $html);
-            $this->assertStringContainsString($expectedSemesterLabel, $html);
-            $this->assertStringContainsString('Tahun Ajaran', $html);
-
-            // Kolom Predikat di Nilai Akademik dihapus (4 kolom), Ekstrakurikuler tetap
             $this->assertStringContainsString('colspan="4"', $html);
             $this->assertStringNotContainsString('>Predikat<', $html);
             $this->assertStringNotContainsString('colspan="5"', $html);
             $this->assertStringContainsString('Keterangan / Predikat', $html);
 
-            // Tanda tangan 2 baris, fallback Garut, tanpa NIP
             $this->assertStringContainsString('Orang Tua/Wali', $html);
             $this->assertStringContainsString('Wali Kelas', $html);
             $this->assertStringContainsString('Garut,', $html);
@@ -493,18 +509,125 @@ class RaporSubmodulTest extends TestCase
             $this->assertStringContainsString('Kepala Sekolah', $html);
             $this->assertStringContainsString('colspan="2"', $html);
             $this->assertStringNotContainsString('NIP.', $html);
+
+            // 2. Verifikasi DomPDF per halaman (multi-halaman 1 siswa)
+            $pages = $extractPagesText($studentsData);
+            $this->assertGreaterThanOrEqual(2, count($pages));
+
+            $tahunAjaranNama = $semester->tahunAjaran?->nama ?? '-';
+            foreach ($pages as $pageIdx => $pageContent) {
+                $this->assertStringContainsString('Nama', $pageContent);
+                $this->assertStringContainsString($siswa->nama, $pageContent);
+                $this->assertStringContainsString('NIS/NISN', $pageContent);
+                $this->assertStringContainsString('2026101 / 0012345671', $pageContent);
+                $this->assertStringContainsString('Sekolah', $pageContent);
+                $this->assertStringContainsString('SMK Wikrama 1 Garut', $pageContent);
+                $this->assertStringContainsString('Alamat', $pageContent);
+                $this->assertStringContainsString('Jl Ottista Desa Pasawahan', $pageContent);
+                $this->assertStringContainsString('Kelas', $pageContent);
+                $this->assertStringContainsString($siswa->rombel->nama, $pageContent);
+                $this->assertStringContainsString('Fase', $pageContent);
+                $this->assertStringContainsString('Semester', $pageContent);
+                $this->assertStringContainsString($expectedSemesterLabel, $pageContent);
+                $this->assertStringContainsString('Tahun Ajaran', $pageContent);
+                $this->assertStringContainsString($tahunAjaranNama, $pageContent);
+                $this->assertStringNotContainsString('Jl. Alamat DB Yang Tidak Boleh Muncul', $pageContent);
+                $this->assertStringNotContainsString('Kompetensi Keahlian', $pageContent);
+
+                if ($pageIdx === 0) {
+                    $this->assertStringContainsString('LAPORAN HASIL BELAJAR', $pageContent);
+                    preg_match('/[0-9.]+\s+([0-9.]+)\s+(?:Td|Tm)[^()]*\(LAPORAN HASIL BELAJAR\)/', $pageContent, $mTitle);
+                    preg_match('/[0-9.]+\s+([0-9.]+)\s+(?:Td|Tm)[^()]*\(Nama\)/', $pageContent, $mNama);
+                    $this->assertNotEmpty($mTitle[1] ?? null, 'Koordinat Y judul LAPORAN HASIL BELAJAR harus ditemukan.');
+                    $this->assertNotEmpty($mNama[1] ?? null, 'Koordinat Y Nama harus ditemukan.');
+                    $this->assertGreaterThan((float) $mNama[1], (float) $mTitle[1]);
+                } else {
+                    $this->assertStringNotContainsString('LAPORAN HASIL BELAJAR', $pageContent);
+                }
+            }
         };
 
         $renderAndAssert($this->semGanjil, '1 (Ganjil)');
         $renderAndAssert($semGenap, '2 (Genap)');
 
+        // 3. Verifikasi cetak massal multi-siswa multi-halaman (termasuk nama berapostrof)
+        $this->siswa2->update(['nama' => "Marwah Hafizah Julianti Sa'Bani Rm"]);
+        $siswa1 = $this->siswa1->fresh()->load(['rombel.jurusan', 'rombel.waliKelas', 'riwayatAkademiks']);
+        $siswa2 = $this->siswa2->fresh()->load(['rombel.jurusan', 'rombel.waliKelas', 'riwayatAkademiks']);
+
+        $bulkData = [
+            [
+                'siswa' => $siswa1,
+                'semester' => $this->semGanjil->load('tahunAjaran'),
+                'sekolah' => $sekolah,
+                'tanggal' => '2026-12-18',
+                'groupedAcademic' => $groupedAcademic,
+                'ekskuls' => collect(),
+                'rekapAbsen' => ['sakit' => 0, 'izin' => 0, 'alpa' => 0],
+                'catatan' => 'Catatan siswa 1.',
+                'prestasis' => collect(),
+            ],
+            [
+                'siswa' => $siswa2,
+                'semester' => $this->semGanjil->load('tahunAjaran'),
+                'sekolah' => $sekolah,
+                'tanggal' => '2026-12-18',
+                'groupedAcademic' => $groupedAcademic,
+                'ekskuls' => collect(),
+                'rekapAbsen' => ['sakit' => 0, 'izin' => 0, 'alpa' => 0],
+                'catatan' => 'Catatan siswa 2.',
+                'prestasis' => collect(),
+            ],
+        ];
+
+        $bulkPages = $extractPagesText($bulkData);
+        $this->assertGreaterThanOrEqual(4, count($bulkPages));
+
+        $siswa1Pages = array_values(array_filter($bulkPages, fn (string $c) => str_contains($c, '2026101 / 0012345671')));
+        $siswa2Pages = array_values(array_filter($bulkPages, fn (string $c) => str_contains($c, '2026102 / 0012345672')));
+
+        $this->assertGreaterThanOrEqual(2, count($siswa1Pages));
+        $this->assertGreaterThanOrEqual(2, count($siswa2Pages));
+        $this->assertCount(count($bulkPages), array_merge($siswa1Pages, $siswa2Pages));
+
+        foreach ($siswa1Pages as $idxP1 => $p) {
+            $this->assertStringContainsString($siswa1->nama, $p);
+            $this->assertStringNotContainsString($siswa2->nama, $p);
+            $this->assertStringNotContainsString('2026102 / 0012345672', $p);
+            if ($idxP1 === 0) {
+                $this->assertStringContainsString('LAPORAN HASIL BELAJAR', $p);
+            } else {
+                $this->assertStringNotContainsString('LAPORAN HASIL BELAJAR', $p);
+            }
+        }
+
+        foreach ($siswa2Pages as $idxP2 => $p) {
+            $this->assertStringContainsString($siswa2->nama, $p);
+            $this->assertStringNotContainsString($siswa1->nama, $p);
+            $this->assertStringNotContainsString('2026101 / 0012345671', $p);
+            if ($idxP2 === 0) {
+                $this->assertStringContainsString('LAPORAN HASIL BELAJAR', $p);
+            } else {
+                $this->assertStringNotContainsString('LAPORAN HASIL BELAJAR', $p);
+            }
+        }
+
+        // 4. Verifikasi endpoint HTTP single & massal
         $this->actingAs($this->admin);
-        $response = $this->get(route('rapor.cetak.pemerintah', [
-            'siswa_id' => $this->siswa1->id,
+        $resSingle = $this->get(route('rapor.cetak.pemerintah', [
+            'siswa_id' => $siswa1->id,
             'semester_id' => $this->semGanjil->id,
         ]));
-        $response->assertOk();
-        $this->assertEquals('application/pdf', $response->headers->get('Content-Type'));
+        $resSingle->assertOk();
+        $this->assertEquals('application/pdf', $resSingle->headers->get('Content-Type'));
+
+        $resBulk = $this->get(route('rapor.cetak-massal.pemerintah', [
+            'scope' => 'rombel',
+            'target_id' => $this->rombel->id,
+            'semester_id' => $this->semGanjil->id,
+        ]));
+        $resBulk->assertOk();
+        $this->assertEquals('application/pdf', $resBulk->headers->get('Content-Type'));
     }
 }
 
