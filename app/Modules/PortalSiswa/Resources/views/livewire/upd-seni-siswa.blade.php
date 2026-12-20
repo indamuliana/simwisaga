@@ -131,7 +131,7 @@
                                 </span>
                                 <h3 class="text-base font-bold text-text-main mt-1.5">{{ $ekskul?->nama }}</h3>
                                 <p class="text-xs text-text-secondary mt-0.5">
-                                    Pembina / Pelatih: <strong class="text-text-main">{{ $ekskul?->pembina?->nama_lengkap ?: '-' }}</strong>
+                                    Pembina / Pelatih: <strong class="text-text-main">{{ $ekskul?->instruktur_display_name ?: '-' }}</strong>
                                 </p>
                             </div>
                             <div class="text-right">

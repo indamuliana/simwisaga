@@ -47,9 +47,10 @@ class UpdSeniSiswa extends Component
 
         if ($siswa) {
             $siswa->loadMissing([
-                'seniBudayaAnggotas.seniBudaya.pembimbing',
+                'seniBudayaAnggotas.seniBudaya.guru',
                 'seniBudayaAnggotas.semester.tahunAjaran',
                 'ekstrakurikulerAnggotas.ekstrakurikuler.pembina',
+                'ekstrakurikulerAnggotas.ekstrakurikuler.instrukturUser',
                 'ekstrakurikulerAnggotas.semester.tahunAjaran',
                 'mapelPilihanAnggotas.mapelPilihan.guru',
                 'mapelPilihanAnggotas.tahunAjaran',

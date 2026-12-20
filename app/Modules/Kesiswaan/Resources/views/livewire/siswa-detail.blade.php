@@ -455,10 +455,10 @@
                             <div>
                                 <h4 class="font-bold text-text-main text-base">{{ $sbAnggota->seniBudaya?->nama ?? 'Cabang Seni' }}</h4>
                                 <div class="text-xs text-text-secondary">
-                                    Pembimbing: <strong>{{ $sbAnggota->seniBudaya?->pembimbing?->name ?? 'Belum ditentukan' }}</strong>
+                                    Pembimbing: <strong>{{ $sbAnggota->seniBudaya?->guru_display_name ?? 'Belum ditentukan' }}</strong>
                                 </div>
                                 <div class="text-[11px] text-text-secondary font-mono mt-0.5">
-                                    Semester: {{ $sbAnggota->semester?->nama ?? '-' }} {{ $sbAnggota->semester?->tahunAjaran?->tahun ?? '' }}
+                                    Semester: {{ ucfirst($sbAnggota->semester?->semester ?? '-') }} {{ $sbAnggota->semester?->tahunAjaran?->nama ?? '' }}
                                 </div>
                             </div>
                             <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase {{ ($sbAnggota->status_keanggotaan ?? 'aktif') === 'aktif' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
@@ -527,11 +527,11 @@
                             <div>
                                 <h4 class="font-bold text-text-main text-base">{{ $eskulAnggota->ekstrakurikuler?->nama ?? 'Ekstrakurikuler' }}</h4>
                                 <div class="text-xs text-text-secondary">
-                                    Pembina/Instruktur: <strong>{{ $eskulAnggota->ekstrakurikuler?->pembina?->name ?? 'Belum ditentukan' }}</strong>
+                                    Pembina/Instruktur: <strong>{{ $eskulAnggota->ekstrakurikuler?->instruktur_display_name ?? 'Belum ditentukan' }}</strong>
                                 </div>
-                                @if($eskulAnggota->ekstrakurikuler?->hari)
+                                @if($eskulAnggota->ekstrakurikuler?->hari_latihan)
                                 <div class="text-[11px] text-text-secondary mt-0.5">
-                                    Jadwal: {{ $eskulAnggota->ekstrakurikuler->hari }} ({{ $eskulAnggota->ekstrakurikuler->jam_mulai }} - {{ $eskulAnggota->ekstrakurikuler->jam_selesai }}) di {{ $eskulAnggota->ekstrakurikuler->tempat ?? 'Sekolah' }}
+                                    Jadwal: {{ $eskulAnggota->ekstrakurikuler->hari_latihan }} ({{ $eskulAnggota->ekstrakurikuler->jam_mulai }} - {{ $eskulAnggota->ekstrakurikuler->jam_selesai }}) di {{ $eskulAnggota->ekstrakurikuler->tempat ?? 'Sekolah' }}
                                 </div>
                                 @endif
                             </div>
@@ -596,8 +596,8 @@
                                     {{ $mapilAnggota->status ?? 'Aktif' }}
                                 </span>
                             </div>
-                            <div class="text-text-secondary">Guru: <strong>{{ $mapilAnggota->mapelPilihan?->guru?->name ?? 'Belum ditentukan' }}</strong></div>
-                            <div class="text-text-secondary font-mono text-[11px]">Tahun Ajaran: {{ $mapilAnggota->tahunAjaran?->tahun ?? '-' }}</div>
+                            <div class="text-text-secondary">Guru: <strong>{{ $mapilAnggota->mapelPilihan?->guru?->nama_lengkap ?? 'Belum ditentukan' }}</strong></div>
+                            <div class="text-text-secondary font-mono text-[11px]">Tahun Ajaran: {{ $mapilAnggota->tahunAjaran?->nama ?? '-' }}</div>
                         </div>
                         @endforeach
                     </div>
