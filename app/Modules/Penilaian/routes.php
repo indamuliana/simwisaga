@@ -13,13 +13,15 @@ use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Sistem\Models\School;
 use Barryvdh\DomPDF\Facade\Pdf;
 
-Route::get('/penilaian', PenilaianDashboard::class)->name('penilaian.index');
-Route::get('/penilaian/pengaturan', PengaturanPenilaianIndex::class)->name('penilaian.pengaturan');
-Route::get('/penilaian/mapil', MapelPilihanPenilaianIndex::class)->name('penilaian.mapil.index');
-Route::get('/penilaian/mapil/{id}/input', MapelPilihanPenilaianInput::class)->name('penilaian.mapil.input');
-Route::get('/penilaian/{penugasan_id}/input', PenilaianInput::class)->name('penilaian.input');
-Route::get('/penilaian/rekap', RekapPenilaianIndex::class)->name('penilaian.rekap');
-Route::get('/penilaian/transkrip', TranskripPenilaianIndex::class)->name('penilaian.transkrip');
+Route::middleware('can:penilaian.lihat')->group(function () {
+    Route::get('/penilaian', PenilaianDashboard::class)->name('penilaian.index');
+    Route::get('/penilaian/mapil', MapelPilihanPenilaianIndex::class)->name('penilaian.mapil.index');
+    Route::get('/penilaian/mapil/{id}/input', MapelPilihanPenilaianInput::class)->name('penilaian.mapil.input');
+    Route::get('/penilaian/{penugasan_id}/input', PenilaianInput::class)->name('penilaian.input');
+    Route::get('/penilaian/rekap', RekapPenilaianIndex::class)->name('penilaian.rekap');
+    Route::get('/penilaian/transkrip', TranskripPenilaianIndex::class)->name('penilaian.transkrip');
+});
+Route::get('/penilaian/pengaturan', PengaturanPenilaianIndex::class)->middleware('can:penilaian.edit')->name('penilaian.pengaturan');
 Route::get('/penilaian/transkrip/{siswa_id}/pdf', function ($siswa_id, TranskripNilaiService $service) {
     $siswa = Siswa::findOrFail((int) $siswa_id);
     abort_unless(auth()->user()->canViewStudent($siswa), 403, 'Anda tidak memiliki hak akses untuk mencetak transkrip siswa ini.');

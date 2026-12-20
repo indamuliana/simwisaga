@@ -12,11 +12,11 @@
                 <span>Masuk sebagai: <strong class="text-text-main font-semibold">{{ $roles->join(', ') ?: 'Pengguna' }}</strong></span>
             </p>
         </div>
-        @hasrole('Siswa')
+        @if($showPortalSiswaButton)
             <a href="{{ route('portal-siswa.beranda') }}" class="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-xs transition-all inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto">
                 <span>Masuk ke Portal Siswa &rarr;</span>
             </a>
-        @endhasrole
+        @endif
     </div>
 
     <!-- Split Grid: Kolom Utama (8 Kolom di LG) + Kolom Samping (4 Kolom di LG) -->

@@ -224,32 +224,34 @@
                     }
                 @endphp
 
-                <div class="space-y-1 pt-1.5 border-t border-border/40">
-                    <div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                        Menu Utama Siswa
+                @if (! empty($flatSiswaItems))
+                    <div class="space-y-1 pt-1.5 border-t border-border/40">
+                        <div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                            Menu Utama Siswa
+                        </div>
+                        @foreach ($flatSiswaItems as $item)
+                            @php
+                                $hasRoute = \Illuminate\Support\Facades\Route::has($item['route']);
+                                $url = $hasRoute ? route($item['route']) : '#';
+                                $isActive = $hasRoute && request()->routeIs($item['route'].'*');
+                                $itemIcon = $item['icon'] ?? $item['label'];
+                            @endphp
+                            <a href="{{ $url }}"
+                               @click="if (window.innerWidth < 1024) mobileOpen = false"
+                               class="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors {{ $isActive ? 'bg-primary-soft text-primary font-bold shadow-2xs' : 'text-text-secondary hover:bg-surface-hover hover:text-text-main' }}">
+                                <span class="flex items-center gap-2.5 truncate">
+                                    <svg class="h-4 w-4 shrink-0 transition-colors {{ $isActive ? 'text-primary' : 'text-text-muted' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        {!! $getItemSvg($itemIcon, $item['label']) !!}
+                                    </svg>
+                                    <span class="truncate">{{ $item['label'] }}</span>
+                                </span>
+                                @if (! $hasRoute)
+                                    <span class="text-[10px] text-text-muted">(segera)</span>
+                                @endif
+                            </a>
+                        @endforeach
                     </div>
-                    @foreach ($flatSiswaItems as $item)
-                        @php
-                            $hasRoute = \Illuminate\Support\Facades\Route::has($item['route']);
-                            $url = $hasRoute ? route($item['route']) : '#';
-                            $isActive = $hasRoute && request()->routeIs($item['route'].'*');
-                            $itemIcon = $item['icon'] ?? $item['label'];
-                        @endphp
-                        <a href="{{ $url }}"
-                           @click="if (window.innerWidth < 1024) mobileOpen = false"
-                           class="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition-colors {{ $isActive ? 'bg-primary-soft text-primary font-bold shadow-2xs' : 'text-text-secondary hover:bg-surface-hover hover:text-text-main' }}">
-                            <span class="flex items-center gap-2.5 truncate">
-                                <svg class="h-4 w-4 shrink-0 transition-colors {{ $isActive ? 'text-primary' : 'text-text-muted' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    {!! $getItemSvg($itemIcon, $item['label']) !!}
-                                </svg>
-                                <span class="truncate">{{ $item['label'] }}</span>
-                            </span>
-                            @if (! $hasRoute)
-                                <span class="text-[10px] text-text-muted">(segera)</span>
-                            @endif
-                        </a>
-                    @endforeach
-                </div>
+                @endif
             @else
                 @foreach (($sidebarMenu ?? []) as $group)
                     @php

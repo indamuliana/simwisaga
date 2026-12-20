@@ -7,10 +7,10 @@ return [
     'icon' => 'chart-bar',
     'order' => 10,
     'menu' => [
-        ['label' => 'Dashboard Data', 'route' => 'dashboard-data.index', 'permission' => 'dashboard_data.dashboard.lihat'],
-        ['label' => 'AI Asistent', 'route' => 'ai-assistant.chat.view', 'permission' => 'ai-assistant.chat'],
         ['label' => 'Asal SMP / MTS', 'route' => 'analitik-spmb.asal-smp', 'permission' => 'analitik_spmb.asal_smp.lihat'],
         ['label' => 'Sebaran Wilayah', 'route' => 'analitik-spmb.wilayah', 'permission' => 'analitik_spmb.wilayah.lihat'],
+        ['label' => 'Perbaikan Data Asal SMP', 'route' => 'analitik-spmb.perbaikan-smp', 'permission' => 'analitik_spmb.perbaikan_smp.lihat'],
+        ['label' => 'Master Data SMP', 'route' => 'analitik-spmb.master-smp', 'permission' => 'analitik_spmb.master_smp.lihat'],
     ],
     'permissions' => [
         'analitik_spmb.asal_smp' => [

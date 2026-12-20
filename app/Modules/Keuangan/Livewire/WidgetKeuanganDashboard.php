@@ -2,6 +2,7 @@
 
 namespace App\Modules\Keuangan\Livewire;
 
+use App\Models\User;
 use App\Modules\Keuangan\Models\PembayaranOnline;
 use App\Modules\Keuangan\Models\Tagihan;
 use App\Modules\Keuangan\Models\Transaksi;
@@ -12,12 +13,20 @@ use Livewire\Component;
 #[Lazy]
 class WidgetKeuanganDashboard extends Component
 {
+    public static function canView(?User $user): bool
+    {
+        return $user !== null
+            && ($user->isSuperAdmin() || $user->canAny([
+                'keuangan.lihat',
+                'keuangan.transaksi',
+                'keuangan.laporan',
+            ]));
+    }
+
     public function render()
     {
         $user = auth()->user();
-        $canView = $user !== null && $user->canViewFullDashboard();
-
-        if (! $canView) {
+        if (! self::canView($user)) {
             return '<div></div>';
         }
 

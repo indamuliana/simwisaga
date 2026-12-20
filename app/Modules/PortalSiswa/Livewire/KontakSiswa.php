@@ -23,7 +23,7 @@ class KontakSiswa extends Component
 
     public function mount(): void
     {
-        $this->guard('portal_siswa.agenda.lihat');
+        $this->guard('portal_siswa.kontak.lihat');
     }
 
     protected function getSiswa(): ?Siswa

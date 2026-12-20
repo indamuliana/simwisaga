@@ -421,7 +421,8 @@ class KepesantrenanModuleTest extends TestCase
 
     public function test_portal_siswa_view_for_santri_unggulan(): void
     {
-        $this->actingAs($this->studentUser);
+        $this->studentUser->givePermissionTo('portal_siswa.kepesantrenan.lihat');
+        $this->actingAs($this->studentUser->fresh());
 
         Livewire::test(KepesantrenanSiswa::class)
             ->assertSee('Ahmad Santri Unggulan')

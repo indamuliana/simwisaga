@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\AlumniDanPanduan;
 
+use App\Core\Support\PermissionSync;
 use App\Models\User;
 use App\Modules\Akademik\Models\TahunAjaran;
 use App\Modules\Alumni\Livewire\AlumniIndex;
@@ -24,6 +25,7 @@ class AlumniDanPanduanTest extends TestCase
     {
         parent::setUp();
         $this->seed(RolesSeeder::class);
+        PermissionSync::run();
 
         $this->admin = User::factory()->create();
         $this->admin->assignRole('Super Admin');
@@ -150,7 +152,14 @@ class AlumniDanPanduanTest extends TestCase
 
     public function test_modul_panduan_menampilkan_bab_khusus_untuk_siswa(): void
     {
+        // Tanpa permission panduan.siraga.lihat -> ditolak (403)
         $this->actingAs($this->siswaUser)
+            ->get(route('panduan.index'))
+            ->assertForbidden();
+
+        $this->siswaUser->givePermissionTo('panduan.siraga.lihat');
+
+        $this->actingAs($this->siswaUser->fresh())
             ->get(route('panduan.index'))
             ->assertOk()
             ->assertSee('1. Panduan Portal Akun Anda')

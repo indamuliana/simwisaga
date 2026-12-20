@@ -88,9 +88,18 @@ class DashboardUtamaTest extends TestCase
 
         $this->guru = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
         $this->guru->assignRole('Guru');
+        $this->guru->givePermissionTo(['pesantren.hafalan.lihat', 'kepegawaian.pegawai.lihat']);
 
         $this->bendahara = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
         $this->bendahara->assignRole('Bendahara');
+        $this->bendahara->givePermissionTo(['keuangan.lihat']);
+
+        \Spatie\Permission\Models\Role::findByName('Siswa', 'web')->syncPermissions([
+            'portal_siswa.agenda.lihat',
+            'portal_siswa.kehadiran.lihat',
+            'portal_siswa.nilai.lihat',
+            'portal_siswa.kepesantrenan.lihat',
+        ]);
 
         $this->siswaRegulerUser = User::factory()->create(['username' => '3001', 'is_active' => true, 'must_change_password' => false]);
         $this->siswaRegulerUser->assignRole('Siswa');
@@ -420,7 +429,7 @@ class DashboardUtamaTest extends TestCase
             ->assertSee('Libur Semester Ganjil');
     }
 
-    public function test_semua_akun_non_siswa_dan_ortu_melihat_data_lengkap_di_dashboard(): void
+    public function test_widget_dan_pintasan_dashboard_mengikuti_permission_ketat(): void
     {
         $ekskulUser = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
         $ekskulUser->assignRole('Instruktur Ekskul');
@@ -433,14 +442,45 @@ class DashboardUtamaTest extends TestCase
             'status' => StatusAbsensi::HADIR->value,
         ]);
 
-        // Akun staf non-pimpinan (Instruktur Ekskul) me-render semua widget data di /dashboard
+        // Akun staf dengan 0 ceklis tidak melihat widget/pintasan berbasis permission maupun Panduan
+        $this->actingAs($ekskulUser)->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSeeLivewire(ExecutiveSummaryWidget::class)
+            ->assertDontSeeLivewire(WidgetHafalanDashboard::class)
+            ->assertDontSeeLivewire(WidgetKeuanganDashboard::class)
+            ->assertDontSee('Tidak ada antrean verifikasi yang menunggu')
+            ->assertDontSee('Buku Panduan')
+            ->assertDontSee('Portal Siswa');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(ExecutiveSummaryWidget::class)
+            ->assertDontSee('Siswa Aktif');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(WidgetKeuanganDashboard::class)
+            ->assertDontSee('Ringkasan Keuangan');
+
+        Livewire::withoutLazyLoading();
+        Livewire::actingAs($ekskulUser)
+            ->test(WidgetHafalanDashboard::class)
+            ->assertDontSee("Informasi Hafalan Al-Qur'an", false);
+
+        // Setelah diberi permission spesifik, widget terkait tampil sesuai izinnya
+        $ekskulUser->givePermissionTo([
+            'dashboard_data.dashboard.lihat',
+            'keuangan.lihat',
+            'pesantren.rekap.lihat',
+            'prestasi.verifikasi',
+        ]);
+
+        $ekskulUser = $ekskulUser->fresh();
         $this->actingAs($ekskulUser)->get(route('dashboard'))
             ->assertOk()
             ->assertSeeLivewire(ExecutiveSummaryWidget::class)
             ->assertSeeLivewire(WidgetHafalanDashboard::class)
             ->assertSeeLivewire(WidgetKeuanganDashboard::class)
-            ->assertSee('Ulang Tahun Pekan Ini')
-            ->assertSee('Sorotan Prestasi Terbaru')
             ->assertSee('Perlu Tindakan');
 
         Livewire::withoutLazyLoading();

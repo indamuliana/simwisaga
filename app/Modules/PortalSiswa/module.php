@@ -34,13 +34,13 @@ return [
         [
             'label' => 'Unit Pengembangan Diri (UPD)',
             'route' => 'portal-siswa.upd',
-            'permission' => 'portal_siswa.upd_seni.lihat',
+            'permission' => 'portal_siswa.upd.lihat',
             'icon' => 'sparkles',
         ],
         [
             'label' => 'Seni Budaya',
             'route' => 'portal-siswa.seni-budaya',
-            'permission' => 'portal_siswa.upd_seni.lihat',
+            'permission' => 'portal_siswa.seni_budaya.lihat',
             'icon' => 'paint-brush',
         ],
         [
@@ -58,19 +58,19 @@ return [
         [
             'label' => 'Kepesantrenan & Hafalan',
             'route' => 'portal-siswa.kepesantrenan',
-            'permission' => 'portal_siswa.agenda.lihat',
+            'permission' => 'portal_siswa.kepesantrenan.lihat',
             'icon' => 'moon',
         ],
         [
             'label' => 'Kontak Guru & Pegawai',
             'route' => 'portal-siswa.kontak',
-            'permission' => 'portal_siswa.agenda.lihat',
+            'permission' => 'portal_siswa.kontak.lihat',
             'icon' => 'phone',
         ],
         [
             'label' => 'Keuangan & Tagihan (Ortu)',
             'route' => 'portal-siswa.keuangan',
-            'permission' => 'keuangan.ortu',
+            'permission' => 'portal_siswa.keuangan.lihat',
             'icon' => 'banknotes',
         ],
     ],
@@ -103,10 +103,6 @@ return [
             'label' => 'Seni Budaya Siswa',
             'actions' => ['lihat'],
         ],
-        'portal_siswa.upd_seni' => [
-            'label' => 'UPD & Seni Budaya Siswa (Legacy)',
-            'actions' => ['lihat'],
-        ],
         'portal_siswa.prestasi' => [
             'label' => 'Prestasi Siswa',
             'actions' => ['lihat', 'tambah'],
@@ -114,6 +110,14 @@ return [
         'portal_siswa.beasiswa' => [
             'label' => 'Beasiswa Siswa',
             'actions' => ['lihat', 'tambah'],
+        ],
+        'portal_siswa.kepesantrenan' => [
+            'label' => 'Kepesantrenan & Hafalan Siswa',
+            'actions' => ['lihat'],
+        ],
+        'portal_siswa.keuangan' => [
+            'label' => 'Keuangan & Tagihan (Ortu)',
+            'actions' => ['lihat'],
         ],
     ],
 ];

@@ -179,14 +179,14 @@ class ModuleRegistry
         'PortalSiswa'        => 'Portal Siswa',
     ];
 
-    /** Menu sidebar 3-tingkat (Kelompok -> Modul -> Submodul) yang difilter oleh permission. */
+    /** Menu sidebar 3-tingkat (Kelompok -> Modul -> Submodul) yang difilter secara ketat oleh permission (deny-by-default). */
     public function menuFor($user): array
     {
         $groupedModules = [];
 
         foreach ($this->all() as $module) {
             $items = collect($module['menu'])
-                ->filter(fn ($item) => empty($item['permission']) || ($user && $user->can($item['permission'])))
+                ->filter(fn ($item) => ! empty($item['permission']) && $user && $user->can($item['permission']))
                 ->values()
                 ->all();
 
@@ -271,6 +271,28 @@ class ModuleRegistry
         });
 
         return $matrix;
+    }
+
+    /** Daftar unik seluruh nama permission yang terpasang pada item menu sidebar. */
+    public function menuPermissionNames(): array
+    {
+        $perms = [];
+        foreach ($this->all() as $module) {
+            foreach ($module['menu'] ?? [] as $item) {
+                if (! empty($item['permission'])) {
+                    $perms[] = $item['permission'];
+                }
+            }
+        }
+
+        return array_values(array_unique($perms));
+    }
+
+    /** Menghapus cache manifest modul agar perubahan module.php segera terbaca. */
+    public function clearCache(): void
+    {
+        $this->modules = null;
+        Cache::forget('siraga_modules_manifest');
     }
 
     /** Semua nama permission datar, mis. `akademik.jurusan.lihat`. */

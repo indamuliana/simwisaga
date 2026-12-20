@@ -2,6 +2,7 @@
 
 namespace App\Modules\PortalSiswa\Livewire;
 
+use App\Core\Concerns\GuardsPermission;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Keuangan\Models\PembayaranOnline;
 use App\Modules\Keuangan\Models\Rekening;
@@ -16,6 +17,7 @@ use Livewire\WithFileUploads;
 #[Title('Keuangan & Pembayaran Sekolah (Orang Tua)')]
 class KeuanganOrtu extends Component
 {
+    use GuardsPermission;
     use WithFileUploads;
 
     public string $activeTab = 'tagihan'; // 'tagihan', 'upload', 'riwayat'
@@ -33,6 +35,8 @@ class KeuanganOrtu extends Component
 
     public function mount(): void
     {
+        $this->guard('portal_siswa.keuangan.lihat');
+
         $this->tanggalTransfer = date('Y-m-d');
         $rek = Rekening::where('is_aktif', true)->where('is_kas_tunai', false)->first();
         $this->rekeningTujuanId = $rek?->id;

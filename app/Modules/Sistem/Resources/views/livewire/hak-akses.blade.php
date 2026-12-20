@@ -247,7 +247,7 @@
                             @endif
 
                             <!-- 3. Baris Fitur / Resource (Tier 3) -->
-                            <tr class="hover:bg-surface-hover/40 transition-colors">
+                            <tr wire:key="row-{{ $selectedRole->id }}-{{ $resource }}" class="hover:bg-surface-hover/40 transition-colors">
                                 <!-- Nama Fitur & Resource Key -->
                                 <td class="py-3 px-4 pl-8">
                                     <div class="font-bold text-text-main text-xs">{{ $def['label'] }}</div>
@@ -260,6 +260,7 @@
                                         @if (in_array($act, $def['actions'], true))
                                             @php $permName = "{$resource}.{$act}"; @endphp
                                             <input type="checkbox"
+                                                wire:key="perm-{{ $selectedRole->id }}-{{ $permName }}-{{ in_array($permName, $rolePermissions, true) ? '1' : '0' }}"
                                                 wire:click="togglePermission('{{ $permName }}')"
                                                 @checked(in_array($permName, $rolePermissions, true))
                                                 class="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer transition-all">
@@ -282,6 +283,7 @@
                                                     $isChecked = in_array($permName, $rolePermissions, true);
                                                 @endphp
                                                 <button type="button"
+                                                    wire:key="custom-perm-{{ $selectedRole->id }}-{{ $permName }}"
                                                     wire:click="togglePermission('{{ $permName }}')"
                                                     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-all cursor-pointer {{ $isChecked ? 'bg-purple-100 text-purple-800 border-purple-300 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800' : 'bg-surface border-border text-text-secondary hover:bg-surface-hover' }}">
                                                     <span>{{ $isChecked ? '✓' : '+' }}</span>

@@ -177,12 +177,19 @@ class KeuanganPembayaranTest extends TestCase
 
     public function test_siswa_tidak_bisa_mengakses_tunggakan_biaya(): void
     {
-        // Login sebagai Siswa
+        // Login sebagai Siswa tanpa izin portal_siswa.keuangan.lihat -> ditolak route 403
         $this->actingAs($this->siswaUser);
+        $this->get(route('portal-siswa.keuangan'))
+            ->assertForbidden()
+            ->assertDontSee('Total Sisa Kewajiban Administrasi');
 
-        // Coba akses portal keuangan orang tua
+        // Meskipun diberi izin portal_siswa.keuangan.lihat, peran Siswa tetap dibatasi di komponen
+        \Spatie\Permission\Models\Permission::findOrCreate('portal_siswa.keuangan.lihat', 'web');
+        $this->siswaUser->givePermissionTo('portal_siswa.keuangan.lihat');
+        $this->actingAs($this->siswaUser->fresh());
+
         $response = $this->get(route('portal-siswa.keuangan'));
-        // Harus menampilkan pesan pembatasan akses siswa
+        $response->assertOk();
         $response->assertSee('Akses Khusus Orang Tua / Wali');
         $response->assertDontSee('Total Sisa Kewajiban Administrasi');
     }

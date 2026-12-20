@@ -12,10 +12,12 @@ use App\Modules\Rapor\Services\RaporScoreService;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 // 1. Menu Utama & Submodul Rapor
-Route::redirect('/rapor', '/rapor/wikrama')->name('rapor.index');
+Route::middleware('can:rapor.lihat')->group(function () {
+    Route::redirect('/rapor', '/rapor/wikrama')->name('rapor.index');
     Route::get('/rapor/wikrama', RaporWikramaIndex::class)->name('rapor.wikrama');
     Route::get('/rapor/pemerintah', RaporPemerintahIndex::class)->name('rapor.pemerintah');
     Route::get('/rapor/catatan-wali-kelas', CatatanWaliKelasIndex::class)->name('rapor.catatan-wali-kelas');
+});
 
     // 2. Cetak Massal (Didefinisikan sebelum route berparameter {siswa_id})
     Route::get('/rapor/bulk/wikrama-nilai', function () {

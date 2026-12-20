@@ -16,7 +16,12 @@ class UpdSeniSiswa extends Component
 
     public function mount(): void
     {
-        $this->guard('portal_siswa.upd_seni.lihat');
+        $user = auth()->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->canAny(['portal_siswa.upd.lihat', 'portal_siswa.seni_budaya.lihat'])),
+            403,
+            'Anda tidak memiliki hak akses untuk aksi ini.'
+        );
     }
 
     protected function getSiswa(): ?Siswa

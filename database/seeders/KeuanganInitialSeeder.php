@@ -29,7 +29,7 @@ class KeuanganInitialSeeder extends Seeder
             'keuangan.binaan' => 'Memantau Pembayaran Siswa Rayon Binaan',
             'keuangan.laporan' => 'Mengakses Rekapitulasi Kas & Ekspor Data',
             'keuangan.cetak' => 'Mencetak Kwitansi & Surat Tagihan Resmi',
-            'keuangan.ortu' => 'Melihat Tagihan & Upload Bukti Transfer di Portal Ortu',
+            'portal_siswa.keuangan.lihat' => 'Melihat Tagihan & Upload Bukti Transfer di Portal Ortu',
         ];
 
         foreach ($permissions as $name => $desc) {
@@ -75,7 +75,7 @@ class KeuanganInitialSeeder extends Seeder
 
         if ($ortu = Role::where('name', 'Orang Tua')->first()) {
             $ortu->givePermissionTo([
-                'keuangan.ortu',
+                'portal_siswa.keuangan.lihat',
             ]);
         }
 

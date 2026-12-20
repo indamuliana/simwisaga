@@ -8,7 +8,7 @@ use App\Modules\Ekstrakurikuler\Livewire\EkstrakurikulerPenilaian;
 use App\Modules\Ekstrakurikuler\Livewire\EkstrakurikulerRekap;
 use App\Modules\Ekstrakurikuler\Livewire\EkstrakurikulerSetting;
 
-Route::middleware('role_or_permission:Instruktur Ekskul|ekskul.kelola')->group(function () {
+Route::middleware('can:ekskul.kelola')->group(function () {
     Route::get('/ekskul', EkstrakurikulerDashboard::class)->name('ekskul.index');
     Route::get('/ekskul/anggota', EkstrakurikulerAnggotaIndex::class)->name('ekskul.anggota');
     Route::get('/ekskul/{ekskul_id}/presensi', EkstrakurikulerPresensi::class)->name('ekskul.presensi');

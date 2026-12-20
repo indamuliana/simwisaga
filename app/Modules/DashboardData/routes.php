@@ -4,7 +4,7 @@ use App\Modules\DashboardData\Livewire\Index;
 use App\Modules\DashboardData\Livewire\StudentDetail;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('dashboard-data')->name('dashboard-data.')->group(function () {
+Route::prefix('dashboard-data')->name('dashboard-data.')->middleware('can:dashboard_data.dashboard.lihat')->group(function () {
     Route::get('/', Index::class)->name('index');
 
     // Legacy route redirects menuju parameter tab

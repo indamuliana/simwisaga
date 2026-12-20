@@ -13,7 +13,10 @@ class PermissionSync
     {
         $created = 0;
 
-        foreach (app(ModuleRegistry::class)->allPermissionNames() as $name) {
+        $registry = app(ModuleRegistry::class);
+        $registry->clearCache();
+
+        foreach ($registry->allPermissionNames() as $name) {
             $permission = Permission::findOrCreate($name, 'web');
             $created += $permission->wasRecentlyCreated ? 1 : 0;
         }

@@ -59,6 +59,7 @@ class SidebarThreeTierMenuTest extends TestCase
         $this->assertNotContains('Akademik', $pengaturanModules);
         $this->assertContains('AdministrasiWeb', $pengaturanModules);
         $this->assertContains('Sistem', $pengaturanModules);
+        $this->assertContains('AiAssistant', $pengaturanModules);
         $this->assertContains('Panduan', $pengaturanModules);
 
         // Verifikasi struktur setiap modul memiliki submodul (items)
@@ -100,5 +101,35 @@ class SidebarThreeTierMenuTest extends TestCase
 
         // Memastikan modul tingkat 2 tidak lagi memakai bullet dot
         $response->assertDontSee('w-1.5 h-1.5 rounded-full', false);
+    }
+
+    public function test_role_tanpa_ceklis_memiliki_sidebar_kosong(): void
+    {
+        $this->seed(RolesSeeder::class);
+        \App\Core\Support\PermissionSync::run();
+
+        $guruKosong = User::factory()->create(['must_change_password' => false]);
+        $guruKosong->assignRole('Guru');
+
+        $registry = app(ModuleRegistry::class);
+        $this->assertSame([], $registry->menuFor($guruKosong));
+
+        $resGuru = $this->actingAs($guruKosong)->get(route('dashboard'));
+        $resGuru->assertOk();
+        $resGuru->assertSee('Dashboard');
+        $resGuru->assertDontSee('Panduan Aplikasi');
+        $resGuru->assertDontSee('Buku Panduan SIRAGA');
+        $resGuru->assertDontSee('KURIKULUM');
+        $resGuru->assertDontSee('PENGATURAN');
+
+        // Role Siswa dengan 0 ceklis juga tidak melihat heading Menu Utama Siswa
+        $siswaKosong = User::factory()->create(['must_change_password' => false]);
+        $siswaKosong->assignRole('Siswa');
+        $this->assertSame([], $registry->menuFor($siswaKosong));
+
+        $resSiswa = $this->actingAs($siswaKosong)->get(route('dashboard'));
+        $resSiswa->assertOk();
+        $resSiswa->assertDontSee('Menu Utama Siswa');
+        $resSiswa->assertDontSee('Masuk ke Portal Siswa');
     }
 }

@@ -160,7 +160,16 @@ class EkstrakurikulerTest extends TestCase
 
     public function test_instructor_cannot_access_setting_submodule_but_can_access_presensi_and_penilaian(): void
     {
-        $this->actingAs($this->instrukturUser);
+        // Tanpa permission ekskul.kelola -> instruktur ditolak (403)
+        $this->actingAs($this->instrukturUser)
+            ->get(route('ekskul.index'))
+            ->assertForbidden();
+
+        \Spatie\Permission\Models\Permission::findOrCreate('ekskul.kelola', 'web');
+        \Spatie\Permission\Models\Permission::findOrCreate('ekskul.setting', 'web');
+        $this->instrukturUser->givePermissionTo('ekskul.kelola');
+
+        $this->actingAs($this->instrukturUser->fresh());
 
         // Instruktur dilarang mengakses sub-modul setting (403 Forbidden)
         $this->get(route('ekskul.setting'))->assertForbidden();

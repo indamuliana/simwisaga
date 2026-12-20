@@ -2,18 +2,23 @@
 
 namespace App\Modules\Kepegawaian\Livewire;
 
+use App\Models\User;
 use App\Modules\Kepegawaian\Models\Pegawai;
 use Carbon\Carbon;
 use Livewire\Component;
 
 class WidgetKontrakGtk extends Component
 {
+    public static function canView(?User $user): bool
+    {
+        return $user !== null
+            && ($user->isSuperAdmin() || $user->can('kepegawaian.pegawai.lihat'));
+    }
+
     public function render()
     {
         $user = auth()->user();
-        $canView = $user !== null && $user->canViewFullDashboard();
-
-        if (! $canView) {
+        if (! self::canView($user)) {
             return '<div></div>';
         }
 

@@ -7,8 +7,17 @@ return [
     'icon' => 'book-open',
     'order' => 99, // Urutan paling bawah di sidebar navigasi
     'menu' => [
-        ['label' => 'Buku Panduan SIRAGA', 'route' => 'panduan.index', 'permission' => ''],
-        ['label' => 'Rapor Wikrama', 'route' => 'panduan.rapor-wikrama', 'permission' => ''],
+        ['label' => 'Buku Panduan SIRAGA', 'route' => 'panduan.index', 'permission' => 'panduan.siraga.lihat'],
+        ['label' => 'Rapor Wikrama', 'route' => 'panduan.rapor-wikrama', 'permission' => 'panduan.rapor_wikrama.lihat'],
     ],
-    'permissions' => [],
+    'permissions' => [
+        'panduan.siraga' => [
+            'label' => 'Buku Panduan SIRAGA',
+            'actions' => ['lihat'],
+        ],
+        'panduan.rapor_wikrama' => [
+            'label' => 'Panduan Rapor Wikrama',
+            'actions' => ['lihat'],
+        ],
+    ],
 ];

@@ -59,12 +59,15 @@ class PortalSiswaTest extends TestCase
         $siswaRole = Role::findByName('Siswa', 'web');
         $portalPerms = [
             'portal_siswa.agenda.lihat',
+            'portal_siswa.kontak.lihat',
             'portal_siswa.profil.lihat',
             'portal_siswa.profil.edit',
             'portal_siswa.nilai.lihat',
             'portal_siswa.nilai.cetak',
             'portal_siswa.kehadiran.lihat',
-            'portal_siswa.upd_seni.lihat',
+            'portal_siswa.upd.lihat',
+            'portal_siswa.seni_budaya.lihat',
+            'portal_siswa.kepesantrenan.lihat',
             'portal_siswa.prestasi.lihat',
             'portal_siswa.prestasi.tambah',
             'portal_siswa.beasiswa.lihat',

@@ -19,11 +19,7 @@ class SeniBudayaSiswa extends Component
 
     public function mount(): void
     {
-        if (auth()->user()?->can('portal_siswa.seni_budaya.lihat') || auth()->user()?->can('portal_siswa.upd_seni.lihat')) {
-            // Authorized
-        } else {
-            abort(403, 'Anda tidak memiliki hak akses untuk melihat Seni Budaya.');
-        }
+        $this->guard('portal_siswa.seni_budaya.lihat');
     }
 
     protected function getSiswa(): ?Siswa

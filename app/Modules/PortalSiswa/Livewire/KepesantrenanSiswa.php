@@ -32,7 +32,7 @@ class KepesantrenanSiswa extends Component
 
     public function mount(): void
     {
-        // View-only untuk siswa
+        $this->guard('portal_siswa.kepesantrenan.lihat');
     }
 
     protected function getSiswa(): ?Siswa

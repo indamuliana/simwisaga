@@ -2,6 +2,7 @@
 
 namespace App\Core\Livewire;
 
+use App\Models\User;
 use App\Modules\Absensi\Models\AbsensiHarian;
 use App\Modules\Absensi\Services\DashboardAbsensiService;
 use App\Modules\Akademik\Models\PenugasanMengajar;
@@ -36,10 +37,20 @@ class ExecutiveSummaryWidget extends Component
         $this->rayonId = '';
     }
 
+    public static function canView(?User $user): bool
+    {
+        return $user !== null
+            && ($user->isSuperAdmin() || $user->canAny([
+                'dashboard_data.dashboard.lihat',
+                'kesiswaan.siswa.lihat',
+                'absensi.harian.lihat',
+            ]));
+    }
+
     public function render(DashboardAbsensiService $absensiService)
     {
         $user = auth()->user();
-        if (! $user || ! $user->canViewFullDashboard()) {
+        if (! self::canView($user)) {
             return '<div></div>';
         }
 

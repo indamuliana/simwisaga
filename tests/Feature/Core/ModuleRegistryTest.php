@@ -53,13 +53,13 @@ PHP);
         $registry = new ModuleRegistry($this->dir);
         $user = User::factory()->create();
 
-        $labels = collect($registry->menuFor($user)[0]['items'])->pluck('label')->all();
-        $this->assertSame(['Terbuka'], $labels);
+        // Deny-by-default: tanpa permission apa pun, termasuk item tanpa key permission, sidebar harus kosong
+        $this->assertSame([], $registry->menuFor($user));
 
         \Spatie\Permission\Models\Permission::findOrCreate('demo.item.lihat');
         $user->givePermissionTo('demo.item.lihat');
         $labels = collect($registry->menuFor($user->fresh())[0]['items'])->pluck('label')->all();
-        $this->assertSame(['Terbuka', 'Tertutup'], $labels);
+        $this->assertSame(['Tertutup'], $labels);
     }
 
     public function test_folder_modul_kosong_tidak_error(): void

@@ -2,9 +2,12 @@
 
 namespace App\Core\Livewire;
 
+use App\Core\Livewire\ExecutiveSummaryWidget;
 use App\Models\User;
 use App\Modules\Akademik\Support\AcademicContext;
+use App\Modules\Kepegawaian\Livewire\WidgetKontrakGtk;
 use App\Modules\Kepesantrenan\Livewire\WidgetHafalanDashboard;
+use App\Modules\Keuangan\Livewire\WidgetKeuanganDashboard;
 use Illuminate\Support\Facades\Route;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -25,10 +28,13 @@ class Dashboard extends Component
             'tahunAjaranNama' => $tahunAjaran?->nama ?? '-',
             'semesterNama' => $semester ? ucfirst($semester->semester) : '-',
             'quickActions' => $this->resolveQuickActions($user),
-            'showExecutiveSummary' => $user->canViewFullDashboard(),
+            'showPortalSiswaButton' => $user->hasRole('Siswa')
+                && ($user->isSuperAdmin() || $user->can('portal_siswa.agenda.lihat'))
+                && Route::has('portal-siswa.beranda'),
+            'showExecutiveSummary' => ExecutiveSummaryWidget::canView($user),
             'showHafalanWidget' => WidgetHafalanDashboard::canView($user),
-            'showKeuanganWidget' => $user->canViewFullDashboard(),
-            'showKontrakGtkWidget' => $user->canViewFullDashboard(),
+            'showKeuanganWidget' => WidgetKeuanganDashboard::canView($user),
+            'showKontrakGtkWidget' => WidgetKontrakGtk::canView($user),
         ]);
     }
 
@@ -38,7 +44,7 @@ class Dashboard extends Component
 
         $candidates = [
             [
-                'show' => $user->hasRole('Siswa') && Route::has('portal-siswa.beranda'),
+                'show' => $user->hasRole('Siswa') && $allow('portal_siswa.agenda.lihat') && Route::has('portal-siswa.beranda'),
                 'route' => 'portal-siswa.beranda',
                 'title' => 'Portal Siswa',
                 'subtitle' => 'Beranda & Profil',
@@ -46,7 +52,7 @@ class Dashboard extends Component
                 'icon' => 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6',
             ],
             [
-                'show' => $user->hasRole('Siswa') && Route::has('portal-siswa.kehadiran'),
+                'show' => $user->hasRole('Siswa') && $allow('portal_siswa.kehadiran.lihat') && Route::has('portal-siswa.kehadiran'),
                 'route' => 'portal-siswa.kehadiran',
                 'title' => 'Kehadiran Saya',
                 'subtitle' => 'Rekap Presensi',
@@ -54,7 +60,7 @@ class Dashboard extends Component
                 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4',
             ],
             [
-                'show' => $user->hasRole('Siswa') && Route::has('portal-siswa.nilai-rapor'),
+                'show' => $user->hasRole('Siswa') && $allow('portal_siswa.nilai.lihat') && Route::has('portal-siswa.nilai-rapor'),
                 'route' => 'portal-siswa.nilai-rapor',
                 'title' => 'Nilai & Rapor',
                 'subtitle' => 'Akademik Saya',
@@ -118,7 +124,7 @@ class Dashboard extends Component
                 'icon' => 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5',
             ],
             [
-                'show' => Route::has('panduan.rapor-wikrama') && ! $user->hasAnyRole(['Siswa', 'Orang Tua']),
+                'show' => $allow('panduan.rapor_wikrama.lihat') && Route::has('panduan.rapor-wikrama'),
                 'route' => 'panduan.rapor-wikrama',
                 'title' => 'Buku Panduan',
                 'subtitle' => 'Panduan Rapor 9M',

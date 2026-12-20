@@ -55,7 +55,10 @@ class HakAkses extends Component
     {
         $this->selectedRoleId = $roleId;
         $role = Role::findById((int) $roleId, 'web');
-        $this->rolePermissions = $role->permissions->pluck('name')->toArray();
+        $this->rolePermissions = array_values(array_intersect(
+            $role->permissions->pluck('name')->toArray(),
+            $this->allValidMatrixPermissions()
+        ));
 
         $scopeRecord = \Illuminate\Support\Facades\DB::table('role_scopes')
             ->where('role_id', $role->id)
@@ -63,14 +66,53 @@ class HakAkses extends Component
         $this->roleScopes[$role->id] = $scopeRecord->scope ?? 'semua';
     }
 
+    protected function allValidMatrixPermissions(): array
+    {
+        $valid = [];
+        foreach ($this->matrix as $resource => $def) {
+            foreach ($def['actions'] ?? [] as $action) {
+                $valid[] = "{$resource}.{$action}";
+            }
+        }
+
+        return array_values(array_unique($valid));
+    }
+
     public function togglePermission(string $permissionName): void
     {
         $this->guard('sistem.hakakses.edit');
 
-        if (in_array($permissionName, $this->rolePermissions, true)) {
-            $this->rolePermissions = array_values(array_diff($this->rolePermissions, [$permissionName]));
+        $isChecked = in_array($permissionName, $this->rolePermissions, true);
+        $lastDot = strrpos($permissionName, '.');
+        $resource = $lastDot !== false ? substr($permissionName, 0, $lastDot) : '';
+        $action = $lastDot !== false ? substr($permissionName, $lastDot + 1) : '';
+        $actions = $this->matrix[$resource]['actions'] ?? [];
+        $hasLihat = in_array('lihat', $actions, true);
+        $menuPerms = app(ModuleRegistry::class)->menuPermissionNames();
+        $crudActions = ['tambah', 'edit', 'hapus', 'cetak'];
+
+        if ($isChecked) {
+            $toRemove = [$permissionName];
+            if ($action === 'lihat') {
+                foreach ($crudActions as $crudAct) {
+                    $depPerm = "{$resource}.{$crudAct}";
+                    if (in_array($crudAct, $actions, true) && ! in_array($depPerm, $menuPerms, true)) {
+                        $toRemove[] = $depPerm;
+                    }
+                }
+            }
+            $this->rolePermissions = array_values(array_diff($this->rolePermissions, $toRemove));
         } else {
             $this->rolePermissions[] = $permissionName;
+            if (
+                $hasLihat
+                && $action !== 'lihat'
+                && in_array($action, $crudActions, true)
+                && ! in_array($permissionName, $menuPerms, true)
+            ) {
+                $this->rolePermissions[] = "{$resource}.lihat";
+            }
+            $this->rolePermissions = array_values(array_unique($this->rolePermissions));
         }
     }
 
@@ -160,6 +202,10 @@ class HakAkses extends Component
         }
 
         $role = Role::findById((int) $this->selectedRoleId, 'web');
+        $this->rolePermissions = array_values(array_intersect(
+            $this->rolePermissions,
+            $this->allValidMatrixPermissions()
+        ));
         $role->syncPermissions($this->rolePermissions);
 
         $scope = $this->roleScopes[$role->id] ?? 'semua';

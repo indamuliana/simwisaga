@@ -19,11 +19,7 @@ class UpdSiswa extends Component
 
     public function mount(): void
     {
-        if (auth()->user()?->can('portal_siswa.upd.lihat') || auth()->user()?->can('portal_siswa.upd_seni.lihat')) {
-            // Authorized
-        } else {
-            abort(403, 'Anda tidak memiliki hak akses untuk melihat Unit Pengembangan Diri (UPD).');
-        }
+        $this->guard('portal_siswa.upd.lihat');
     }
 
     protected function getSiswa(): ?Siswa

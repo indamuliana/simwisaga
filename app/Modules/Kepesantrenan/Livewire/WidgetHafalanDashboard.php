@@ -20,11 +20,11 @@ class WidgetHafalanDashboard extends Component
             return false;
         }
 
-        if ($user->canViewFullDashboard()) {
+        if ($user->isSuperAdmin() || $user->canAny(['pesantren.rekap.lihat', 'pesantren.hafalan.lihat', 'pesantren.hafalan.input'])) {
             return true;
         }
 
-        if ($user->hasRole('Siswa')) {
+        if ($user->hasRole('Siswa') && $user->can('portal_siswa.kepesantrenan.lihat')) {
             $siswa = Siswa::with('program:id,kode')
                 ->where('user_id', $user->id)
                 ->orWhere('nipd', $user->username)

@@ -15,7 +15,7 @@ class WidgetPeringatanAlpa extends Component
     public function mount()
     {
         $user = auth()->user();
-        if (! $user || ! $user->canViewFullDashboard()) {
+        if (! $user || (! $user->isSuperAdmin() && ! $user->canAny(['absensi.harian.lihat', 'absensi.rekap.lihat']))) {
             return;
         }
 
