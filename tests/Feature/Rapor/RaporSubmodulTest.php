@@ -502,7 +502,8 @@ class RaporSubmodulTest extends TestCase
             $this->assertStringContainsString('Keterangan / Predikat', $html);
 
             $this->assertStringContainsString('Orang Tua/Wali', $html);
-            $this->assertStringContainsString('Wali Kelas', $html);
+            $this->assertStringContainsString('Pembimbing Siswa', $html);
+            $this->assertStringNotContainsString('Wali Kelas', str_replace('D. Catatan Wali Kelas', '', $html));
             $this->assertStringContainsString('Garut,', $html);
             $this->assertStringNotContainsString('Bogor,', $html);
             $this->assertStringContainsString('Mengetahui,', $html);

@@ -104,7 +104,7 @@
 								<div style="margin-top: 4px;">{{ $na->deskripsi_terendah }}</div>
 							@endif
 							@if(empty($na->deskripsi_tertinggi) && empty($na->deskripsi_terendah))
-								<span style="color: #9ca3af; font-style: italic;">Belum ada deskripsi</span>
+								<span style="color: #9ca3af; font-style: italic;">{{ $na->nilai_akhir === null ? 'Nilai belum lengkap' : 'Belum ada deskripsi' }}</span>
 							@endif
 						@endif
 					</td>
@@ -128,7 +128,7 @@
 								<div style="margin-top: 4px;">{{ $na->deskripsi_terendah }}</div>
 							@endif
 							@if(empty($na->deskripsi_tertinggi) && empty($na->deskripsi_terendah))
-								<span style="color: #9ca3af; font-style: italic;">Belum ada deskripsi</span>
+								<span style="color: #9ca3af; font-style: italic;">{{ $na->nilai_akhir === null ? 'Nilai belum lengkap' : 'Belum ada deskripsi' }}</span>
 							@endif
 						@endif
 					</td>

@@ -233,18 +233,20 @@ class MapelPilihanRaporTest extends TestCase
         $this->assertTrue($grouped->has('C. Mata Pelajaran Pilihan'));
     }
 
-    public function test_student_with_mapil_has_kelompok_c_in_pemerintah_academic_records(): void
+    public function test_student_with_mapil_has_kelompok_b_in_pemerintah_academic_records(): void
     {
         $service = app(RaporScoreService::class);
         $records = $service->getPemerintahAcademicRecords($this->siswaWithMapil, $this->semGanjil);
 
         $mapilRecord = $records->firstWhere('is_mapil', true);
         $this->assertNotNull($mapilRecord);
-        $this->assertEquals('C', $mapilRecord->kelompok_kode);
-        $this->assertEquals('Mata Pelajaran Pilihan', $mapilRecord->kelompok_nama);
+        $this->assertEquals('B', $mapilRecord->kelompok_kode);
+        $this->assertEquals('Muatan Kejuruan', $mapilRecord->kelompok_nama);
+        $this->assertEquals(2, $mapilRecord->kelompok_urutan);
 
         $grouped = $service->groupAcademicRecords($records);
-        $this->assertTrue($grouped->has('C. Mata Pelajaran Pilihan'));
+        $this->assertTrue($grouped->has('B. Muatan Kejuruan'));
+        $this->assertFalse($grouped->has('C. Mata Pelajaran Pilihan'));
     }
 
     public function test_student_without_mapil_does_not_have_kelompok_c(): void

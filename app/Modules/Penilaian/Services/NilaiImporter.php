@@ -675,11 +675,11 @@ class NilaiImporter
                     'penugasan_mengajar_id' => $pm->id,
                 ],
                 [
-                    'nilai_formatif_rata' => $resSem['nilai_akhir'] ?? null,
+                    'rata_formatif' => $resSem['nilai_akhir'] ?? null,
                     'nilai_akhir' => $resSem['nilai_akhir'] ?? null,
                     'predikat' => $resSem['predikat'] ?? 'Belum Lengkap',
-                    'deskripsi_tertinggi' => $resB1['deskripsi_tertinggi'] ?? '',
-                    'deskripsi_terendah' => $resB1['deskripsi_terendah'] ?? '',
+                    'deskripsi_tertinggi' => $resSem['deskripsi_tertinggi'] ?? '',
+                    'deskripsi_terendah' => $resSem['deskripsi_terendah'] ?? '',
                     'data_9m' => $data9m,
                 ]
             );

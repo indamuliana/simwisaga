@@ -39,7 +39,9 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $sekolah = School::current();
         $periode = $periodeId ? PeriodeRapor::find($periodeId) : null;
 
-        $query = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing'])->where('is_active', true);
+        $query = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing.pegawai'])
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
         if ($scope === 'rayon') {
             $query->where('rayon_id', $targetId);
         } else {
@@ -106,7 +108,9 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $semester = $semesterId ? Semester::findOrFail($semesterId) : Semester::where('is_active', true)->firstOrFail();
         $sekolah = School::current();
 
-        $query = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing', 'riwayatAkademiks'])->where('is_active', true);
+        $query = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing.pegawai', 'riwayatAkademiks'])
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
         if ($scope === 'rayon') {
             $query->where('rayon_id', $targetId);
         } else {
@@ -120,14 +124,14 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
         $service = app(RaporScoreService::class);
         $service->clearCache();
-        $service->preloadCohort($siswas, $semester, null);
+        $service->preloadCohort($siswas, $semester, null, $tanggal);
         $studentsData = [];
 
         foreach ($siswas as $siswa) {
             $records = $service->getPemerintahAcademicRecords($siswa, $semester);
             $groupedAcademic = $service->groupAcademicRecords($records);
             $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, null);
-            $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id);
+            $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
             $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
             $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
 
@@ -154,7 +158,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
     // 3. Cetak Dokumen Rapor Wikrama Individual
     Route::get('/rapor/{siswa_id}/wikrama-nilai', function ($siswa_id) {
-        $siswa = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing'])->findOrFail($siswa_id);
+        $siswa = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing.pegawai'])->findOrFail($siswa_id);
         abort_unless(auth()->user()->canViewStudent($siswa), 403, 'Anda tidak memiliki hak akses untuk melihat rapor siswa ini.');
 
         $semesterId = request('semester_id');
@@ -200,7 +204,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
     // 4. Cetak Dokumen Rapor Pemerintah Individual
     $renderPemerintahSingle = function ($siswa_id) {
-        $siswa = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing', 'riwayatAkademiks'])->findOrFail($siswa_id);
+        $siswa = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing.pegawai', 'riwayatAkademiks'])->findOrFail($siswa_id);
         abort_unless(auth()->user()->canViewStudent($siswa), 403, 'Anda tidak memiliki hak akses untuk melihat rapor siswa ini.');
 
         $semesterId = request('semester_id');
@@ -212,7 +216,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $records = $service->getPemerintahAcademicRecords($siswa, $semester);
         $groupedAcademic = $service->groupAcademicRecords($records);
         $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, null);
-        $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id);
+        $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
         $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
         $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
 

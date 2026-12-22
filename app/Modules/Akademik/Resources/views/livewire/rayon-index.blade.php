@@ -76,6 +76,9 @@
                                     <div class="text-xs text-text-muted">
                                         {{ $peg ? ucfirst(strtolower($peg->jenis_gtk ?: 'GTK')) . ' • ' . ($peg->nip ?: ($peg->niy ?: $r->pembimbing->username)) : $r->pembimbing->username }}
                                     </div>
+                                @elseif(filled($r->pembimbing_nama_manual))
+                                    <div class="font-medium text-text-main">{{ $r->pembimbing_nama_manual }}</div>
+                                    <div class="text-xs text-text-muted">Input Manual</div>
                                 @else
                                     <span class="text-xs italic text-amber-600 dark:text-amber-400">Belum Ditentukan</span>
                                 @endif
@@ -168,15 +171,43 @@
                         @error('wilayah_cakupan') <p class="text-xs text-rose-500 mt-1">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <label class="label font-semibold text-xs text-text-secondary">Pembimbing Rayon (Data GTK)</label>
-                        <select wire:model="pembimbing_id" class="input">
-                            <option value="">-- Pilih Pembimbing Rayon --</option>
-                            @foreach ($pembimbingOptions as $opt)
-                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
-                            @endforeach
-                        </select>
-                        @error('pembimbing_id') <p class="text-xs text-rose-500 mt-1">{{ $message }}</p> @enderror
+                    <div class="space-y-2">
+                        <label class="label font-semibold text-xs text-text-secondary">Pembimbing Rayon / Pembimbing Siswa</label>
+                        <div class="grid grid-cols-2 gap-1 p-1 bg-surface-hover rounded-lg border border-border text-xs">
+                            <button
+                                type="button"
+                                wire:click="$set('pembimbingMode', 'gtk')"
+                                class="py-1.5 px-2 rounded-md font-semibold transition-all text-center cursor-pointer {{ $pembimbingMode === 'gtk' ? 'bg-surface text-primary shadow-xs' : 'text-text-secondary hover:text-text-main' }}"
+                            >
+                                Pilih dari Pegawai (GTK)
+                            </button>
+                            <button
+                                type="button"
+                                wire:click="$set('pembimbingMode', 'manual')"
+                                class="py-1.5 px-2 rounded-md font-semibold transition-all text-center cursor-pointer {{ $pembimbingMode === 'manual' ? 'bg-surface text-primary shadow-xs' : 'text-text-secondary hover:text-text-main' }}"
+                            >
+                                Input Manual
+                            </button>
+                        </div>
+
+                        @if($pembimbingMode === 'manual')
+                            <input
+                                type="text"
+                                wire:model="pembimbing_nama_manual"
+                                placeholder="Nama lengkap & gelar, mis. Ahmad Fauzi, S.Pd."
+                                class="input"
+                            >
+                            <p class="text-[11px] text-text-muted">Gunakan jika pembimbing belum terdaftar di data Pegawai (GTK).</p>
+                            @error('pembimbing_nama_manual') <p class="text-xs text-rose-500 mt-1">{{ $message }}</p> @enderror
+                        @else
+                            <select wire:model="pembimbing_id" class="input">
+                                <option value="">-- Pilih Pembimbing Rayon --</option>
+                                @foreach ($pembimbingOptions as $opt)
+                                    <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('pembimbing_id') <p class="text-xs text-rose-500 mt-1">{{ $message }}</p> @enderror
+                        @endif
                     </div>
 
                     <div>
@@ -257,6 +288,9 @@
                                     @php $detailPeg = $detailRayon->pembimbing->pegawai; @endphp
                                     <div class="font-bold text-text-main text-sm mt-0.5">{{ $detailPeg?->nama_gelar ?: $detailRayon->pembimbing->name }}</div>
                                     <div class="text-text-muted">{{ $detailPeg?->nip ?: ($detailPeg?->niy ?: 'NIP: -') }} &bull; {{ $detailPeg?->email ?: ($detailRayon->pembimbing->email ?? $detailRayon->pembimbing->username) }}</div>
+                                @elseif(filled($detailRayon->pembimbing_nama_manual))
+                                    <div class="font-bold text-text-main text-sm mt-0.5">{{ $detailRayon->pembimbing_nama_manual }}</div>
+                                    <div class="text-text-muted">Input Manual</div>
                                 @else
                                     <span class="italic text-amber-600 dark:text-amber-400 mt-0.5 block">Belum Ditentukan</span>
                                 @endif

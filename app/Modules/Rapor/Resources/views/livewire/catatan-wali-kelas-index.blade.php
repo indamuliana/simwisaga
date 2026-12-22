@@ -88,7 +88,7 @@
                     <select wire:model.live="selectedRayonId" class="w-full text-xs font-semibold rounded-xl border-border bg-surface text-text-main focus:ring-primary focus:border-primary">
                         @foreach($this->availableRayons as $ray)
                             <option value="{{ $ray->id }}">
-                                {{ $ray->nama }} {{ $ray->pembimbing ? '— ' . ($ray->pembimbing->nama_lengkap ?? $ray->pembimbing->name) : '' }}
+                                {{ $ray->nama }}{{ $ray->nama_pembimbing ? ' — ' . $ray->nama_pembimbing : '' }}
                             </option>
                         @endforeach
                     </select>

@@ -31,7 +31,9 @@ class RayonIndex extends Component
     public ?int $rayonId = null;
     public string $nama = '';
     public ?string $wilayah_cakupan = null;
+    public string $pembimbingMode = 'gtk'; // 'gtk' atau 'manual'
     public int|string|null $pembimbing_id = null;
+    public ?string $pembimbing_nama_manual = null;
     public ?string $keterangan = null;
 
     // Modal Detail (Lihat)
@@ -45,10 +47,11 @@ class RayonIndex extends Component
         return [
             'nama' => ['required', 'string', 'max:50', Rule::unique('rayons', 'nama')->ignore($this->rayonId)],
             'wilayah_cakupan' => ['nullable', 'string', 'max:255'],
+            'pembimbingMode' => ['required', Rule::in(['gtk', 'manual'])],
             'pembimbing_id' => [
                 'nullable',
                 function (string $attribute, mixed $value, \Closure $fail): void {
-                    if ($value === null || $value === '') {
+                    if ($this->pembimbingMode !== 'gtk' || $value === null || $value === '') {
                         return;
                     }
 
@@ -66,6 +69,7 @@ class RayonIndex extends Component
                     }
                 },
             ],
+            'pembimbing_nama_manual' => ['nullable', 'string', 'max:150'],
             'keterangan' => ['nullable', 'string', 'max:500'],
         ];
     }
@@ -73,7 +77,8 @@ class RayonIndex extends Component
     public function create(): void
     {
         $this->guard('akademik.rayon.tambah');
-        $this->reset(['rayonId', 'nama', 'wilayah_cakupan', 'pembimbing_id', 'keterangan']);
+        $this->reset(['rayonId', 'nama', 'wilayah_cakupan', 'pembimbing_id', 'pembimbing_nama_manual', 'keterangan']);
+        $this->pembimbingMode = 'gtk';
         $this->resetValidation();
         $this->showDetailModal = false;
         $this->showModal = true;
@@ -86,7 +91,15 @@ class RayonIndex extends Component
         $this->rayonId = $r->id;
         $this->nama = $r->nama;
         $this->wilayah_cakupan = $r->wilayah_cakupan;
-        $this->pembimbing_id = $r->pembimbing_id;
+        if (! $r->pembimbing_id && trim((string) ($r->pembimbing_nama_manual ?? '')) !== '') {
+            $this->pembimbingMode = 'manual';
+            $this->pembimbing_id = null;
+            $this->pembimbing_nama_manual = $r->pembimbing_nama_manual;
+        } else {
+            $this->pembimbingMode = 'gtk';
+            $this->pembimbing_id = $r->pembimbing_id;
+            $this->pembimbing_nama_manual = null;
+        }
         $this->keterangan = $r->keterangan;
         $this->resetValidation();
         $this->showDetailModal = false;
@@ -108,12 +121,20 @@ class RayonIndex extends Component
         $this->validate();
 
         $data = DB::transaction(function (): array {
-            $resolvedPembimbingId = $this->resolvePembimbingUserId();
+            if ($this->pembimbingMode === 'manual') {
+                $manualName = $this->pembimbing_nama_manual !== null ? trim($this->pembimbing_nama_manual) : '';
+                $resolvedPembimbingId = null;
+                $resolvedManualName = $manualName !== '' ? $manualName : null;
+            } else {
+                $resolvedPembimbingId = $this->resolvePembimbingUserId();
+                $resolvedManualName = null;
+            }
 
             $payload = [
                 'nama' => trim($this->nama),
                 'wilayah_cakupan' => $this->wilayah_cakupan ? trim($this->wilayah_cakupan) : null,
                 'pembimbing_id' => $resolvedPembimbingId,
+                'pembimbing_nama_manual' => $resolvedManualName,
                 'keterangan' => $this->keterangan ? trim($this->keterangan) : null,
             ];
 
@@ -124,6 +145,7 @@ class RayonIndex extends Component
             }
 
             $this->pembimbing_id = $resolvedPembimbingId;
+            $this->pembimbing_nama_manual = $resolvedManualName;
 
             return $payload;
         });
@@ -282,6 +304,7 @@ class RayonIndex extends Component
             $query->where(function ($q) use ($term) {
                 $q->where('nama', 'like', $term)
                     ->orWhere('wilayah_cakupan', 'like', $term)
+                    ->orWhere('pembimbing_nama_manual', 'like', $term)
                     ->orWhere('keterangan', 'like', $term)
                     ->orWhereHas('pembimbing', function ($pq) use ($term) {
                         $pq->where('name', 'like', $term)

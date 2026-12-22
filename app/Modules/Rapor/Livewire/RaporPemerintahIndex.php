@@ -105,23 +105,24 @@ class RaporPemerintahIndex extends Component
     public function getAvailableRayonsProperty()
     {
         if ($this->canSelectAll) {
-            return Rayon::with('pembimbing')->orderBy('nama')->get();
+            return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
         }
 
         $user = auth()->user();
-        $myRayons = Rayon::with('pembimbing')->where('pembimbing_id', $user?->id)->orderBy('nama')->get();
+        $myRayons = Rayon::with('pembimbing.pegawai')->where('pembimbing_id', $user?->id)->orderBy('nama')->get();
         if ($myRayons->isNotEmpty()) {
             return $myRayons;
         }
 
-        return Rayon::with('pembimbing')->orderBy('nama')->get();
+        return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
     }
 
     public function getSiswasProperty()
     {
         $activeTa = AcademicContext::currentTahunAjaran();
-        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing'])
-            ->where('is_active', true);
+        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai'])
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
 
         if ($this->filterScope === 'rayon') {
             if (!$this->selectedRayonId) {

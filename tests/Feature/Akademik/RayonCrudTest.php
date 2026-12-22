@@ -287,4 +287,47 @@ class RayonCrudTest extends TestCase
             'pembimbing_id' => $pegawaiTanpaAkun->user_id,
         ]);
     }
+
+    public function test_fitur_tambah_edit_cari_dan_detail_rayon_dengan_pembimbing_manual(): void
+    {
+        Livewire::actingAs($this->admin, 'web')
+            ->test(RayonIndex::class)
+            ->call('create')
+            ->set('nama', 'Alik 3')
+            ->set('wilayah_cakupan', 'Al-Ikrom 3')
+            ->set('pembimbingMode', 'manual')
+            ->set('pembimbing_nama_manual', 'Ustadz Ahmad Fauzi, S.Pd.')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('showModal', false)
+            ->assertSee('Ustadz Ahmad Fauzi, S.Pd.')
+            ->assertSee('Input Manual')
+            ->set('search', 'Ahmad Fauzi')
+            ->assertSee('Alik 3');
+
+        $rayonManual = Rayon::where('nama', 'Alik 3')->firstOrFail();
+        $this->assertNull($rayonManual->pembimbing_id);
+        $this->assertSame('Ustadz Ahmad Fauzi, S.Pd.', $rayonManual->pembimbing_nama_manual);
+        $this->assertSame('Ustadz Ahmad Fauzi, S.Pd.', $rayonManual->nama_pembimbing);
+        $this->assertTrue($rayonManual->is_pembimbing_manual);
+
+        // Edit membuka mode manual dan bisa beralih ke mode GTK
+        Livewire::actingAs($this->admin, 'web')
+            ->test(RayonIndex::class)
+            ->call('showDetail', $rayonManual->id)
+            ->assertSee('Ustadz Ahmad Fauzi, S.Pd.')
+            ->assertSee('Input Manual')
+            ->call('edit', $rayonManual->id)
+            ->assertSet('pembimbingMode', 'manual')
+            ->assertSet('pembimbing_nama_manual', 'Ustadz Ahmad Fauzi, S.Pd.')
+            ->set('pembimbingMode', 'gtk')
+            ->set('pembimbing_id', $this->guru->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $rayonManual->refresh();
+        $this->assertSame($this->guru->id, $rayonManual->pembimbing_id);
+        $this->assertNull($rayonManual->pembimbing_nama_manual);
+        $this->assertFalse($rayonManual->is_pembimbing_manual);
+    }
 }

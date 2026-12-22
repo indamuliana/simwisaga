@@ -183,7 +183,7 @@
 											<div style="{{ !empty($row->deskripsi_tertinggi) ? 'margin-top: 4px;' : '' }}">{!! nl2br(e($row->deskripsi_terendah)) !!}</div>
 										@endif
 										@if(empty($row->deskripsi_tertinggi) && empty($row->deskripsi_terendah))
-											<span style="color: #94a3b8; font-style: italic;">Belum ada deskripsi</span>
+											<span style="color: #94a3b8; font-style: italic;">{{ $row->nilai_akhir === null ? 'Nilai belum lengkap' : 'Belum ada deskripsi' }}</span>
 										@endif
 									@endif
 								</td>
@@ -309,8 +309,8 @@
 					</td>
 					<td style="width: 50%; vertical-align: top; text-align: center; height: auto;">
 						{{ $sekolah->kabupaten ?: 'Garut' }}, {{ \Carbon\Carbon::parse($tanggal)->translatedFormat('d F Y') }}<br>
-						Pembimbing siswa<br><br><br><br><br><br>
-						<strong>{{ $siswa->rayon?->pembimbing?->nama_lengkap ?? ($siswa->rayon?->pembimbing?->name ?? '............................................') }}</strong>
+						Pembimbing Siswa<br><br><br><br><br><br>
+						<strong>{{ $siswa->rayon?->nama_pembimbing ?: '............................................' }}</strong>
 					</td>
 				</tr>
 				<!-- Baris 2: Kepala Sekolah di Tengah -->

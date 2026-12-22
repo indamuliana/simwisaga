@@ -112,7 +112,7 @@ if (isset($pdf)) {
 											<div style="margin-top: 4px;">{{ $row->deskripsi_terendah }}</div>
 										@endif
 										@if(empty($row->deskripsi_tertinggi) && empty($row->deskripsi_terendah))
-											<span style="color: #94a3b8; font-style: italic;">Belum ada deskripsi</span>
+											<span style="color: #94a3b8; font-style: italic;">{{ $row->nilai_akhir === null ? 'Nilai belum lengkap' : 'Belum ada deskripsi' }}</span>
 										@endif
 									@endif
 								</td>
@@ -236,8 +236,8 @@ if (isset($pdf)) {
 				</td>
 				<td style="width: 50%; text-align: center; vertical-align: top;">
 					{{ $sekolah->kabupaten ?: 'Garut' }}, {{ \Carbon\Carbon::parse($tanggal)->translatedFormat('d F Y') }}<br>
-					Wali Kelas<br><br><br><br><br>
-					<strong>{{ $siswa->rombel?->waliKelas?->nama_lengkap ?? ($siswa->rombel?->waliKelas?->name ?? '............................................') }}</strong>
+					Pembimbing Siswa<br><br><br><br><br>
+					<strong>{{ $siswa->rayon?->nama_pembimbing ?: '............................................' }}</strong>
 				</td>
 			</tr>
 			<tr>

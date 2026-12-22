@@ -336,6 +336,9 @@ class MapelPilihanScoreService
 
         $rows = collect();
         $settings = PengaturanPenilaian::getActive();
+        $isGenap = str_contains(strtolower((string) $semester->semester), 'genap');
+        $b1Key = $isGenap ? '9M3' : '9M1';
+        $b2Key = $isGenap ? '9M4' : '9M2';
 
         foreach ($anggotas as $anggota) {
             $mapil = $anggota->mapelPilihan;
@@ -350,19 +353,93 @@ class MapelPilihanScoreService
                 ->where('semester_id', $semester->id)
                 ->first();
 
-            $scoreSem = $na?->nilai_akhir;
-            $status = $na?->status ?? 'belum_lengkap';
-            $predikat = $na?->predikat ?? $this->calculator->resolvePredikat($scoreSem, $kkm, $settings);
-            $descTinggi = $na?->deskripsi_tertinggi ?? 'Nilai belum lengkap, silakan hubungi guru yang bersangkutan.';
-            $descRendah = $na?->deskripsi_terendah ?? '';
+            $allTps = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
+                ->where('semester_id', $semester->id)
+                ->orderBy('urutan')
+                ->get();
+
+            $tpsBlock1 = $allTps->filter(fn ($tp) => ($tp->target_periode === $b1Key) || empty($tp->target_periode))->values();
+            $tpsBlock2 = $allTps->filter(fn ($tp) => $tp->target_periode === $b2Key)->values();
+
+            $formatifs = NilaiMapelPilihanFormatif::where('mapel_pilihan_id', $mapil->id)
+                ->where('siswa_id', $siswa->id)
+                ->where('semester_id', $semester->id)
+                ->get();
+
+            $tpScoresMap = [];
+            foreach ($formatifs as $f) {
+                if ($f->nilai === null || !is_numeric($f->nilai)) {
+                    continue;
+                }
+                if ($f->mapel_pilihan_tp_id) {
+                    $tpScoresMap[$f->mapel_pilihan_tp_id] = (float) $f->nilai;
+                } elseif ($f->kode_ah) {
+                    $matchingTp = $allTps->firstWhere('kode_ah', $f->kode_ah);
+                    if ($matchingTp) {
+                        $tpScoresMap[$matchingTp->id] = (float) $f->nilai;
+                    }
+                }
+            }
+
+            $sumatifRecord = NilaiMapelPilihanSumatif::where('mapel_pilihan_id', $mapil->id)
+                ->where('siswa_id', $siswa->id)
+                ->where('semester_id', $semester->id)
+                ->first();
+
+            $sum1 = $sumatifRecord ? ($isGenap ? $sumatifRecord->sts_2 : $sumatifRecord->sts_1) : null;
+            $sum2 = $sumatifRecord ? ($isGenap ? $sumatifRecord->sat : $sumatifRecord->sas) : null;
+            $sum1Val = ($sum1 !== null && is_numeric($sum1)) ? (float) $sum1 : null;
+            $sum2Val = ($sum2 !== null && is_numeric($sum2)) ? (float) $sum2 : null;
+
+            $nhRecords = NilaiMapelPilihanHarian::where('mapel_pilihan_id', $mapil->id)
+                ->where('siswa_id', $siswa->id)
+                ->get()
+                ->keyBy('target_periode');
+            $nh1 = $nhRecords->get($b1Key)?->nilai;
+            $nh2 = $nhRecords->get($b2Key)?->nilai;
+            $nh1Val = ($nh1 !== null && is_numeric($nh1)) ? (float) $nh1 : null;
+            $nh2Val = ($nh2 !== null && is_numeric($nh2)) ? (float) $nh2 : null;
+
+            $scoreSem = null;
+            $status = 'belum_lengkap';
+            $predikat = 'Belum Lengkap';
+            $descTinggi = '';
+            $descRendah = '';
             $descManual = $na?->deskripsi_manual;
+
+            if (!empty($tpScoresMap) || $sum1Val !== null || $sum2Val !== null) {
+                $resB1 = $this->calculator->calculate9MBlock($tpScoresMap, $nh1Val, $sum1Val, $kkm, $tpsBlock1, null, $settings, true);
+                $resB2 = $this->calculator->calculate9MBlock($tpScoresMap, $nh2Val, $sum2Val, $kkm, $tpsBlock2, null, $settings, true);
+                $resSem = $this->calculator->calculatePemerintahSemester($resB1, $resB2, $tpScoresMap, $allTps, $kkm, $settings);
+
+                if ($resSem['nilai_akhir'] !== null) {
+                    $scoreSem = $resSem['nilai_akhir'];
+                    $status = $resSem['status'];
+                    $predikat = $resSem['predikat'];
+                    $descTinggi = $resSem['deskripsi_tertinggi'];
+                    $descRendah = $resSem['deskripsi_terendah'];
+                } elseif ($na && $na->nilai_akhir !== null && $sum2Val !== null) {
+                    // Fallback bila TP blok 2 belum didefinisikan namun rekap akhir sudah tersimpan valid
+                    $scoreSem = (float) $na->nilai_akhir;
+                    $status = $na->status ?? 'kompeten';
+                    $predikat = $na->predikat ?? $this->calculator->resolvePredikat($scoreSem, $kkm, $settings);
+                    $descTinggi = (string) ($na->deskripsi_tertinggi ?? '');
+                    $descRendah = (string) ($na->deskripsi_terendah ?? '');
+                }
+            } elseif ($na && $na->nilai_akhir !== null) {
+                $scoreSem = (float) $na->nilai_akhir;
+                $status = $na->status ?? 'kompeten';
+                $predikat = $na->predikat ?? $this->calculator->resolvePredikat($scoreSem, $kkm, $settings);
+                $descTinggi = (string) ($na->deskripsi_tertinggi ?? '');
+                $descRendah = (string) ($na->deskripsi_terendah ?? '');
+            }
 
             $mapelObj = new Mapel([
                 'id' => 'mapil_' . $mapil->id,
                 'kode' => $mapil->kode,
                 'nama' => $mapil->nama,
                 'kkm_default' => $kkm,
-                'urutan' => 100 + $mapil->id,
+                'urutan' => 900 + $mapil->id,
             ]);
 
             $rows->push((object) [
@@ -374,10 +451,10 @@ class MapelPilihanScoreService
                 'kkm' => $kkm,
                 'status' => $status,
                 'kelompok' => null,
-                'kelompok_kode' => 'C',
-                'kelompok_nama' => 'Mata Pelajaran Pilihan',
-                'kelompok_urutan' => 3,
-                'mapel_urutan' => 100 + $mapil->id,
+                'kelompok_kode' => 'B',
+                'kelompok_nama' => 'Muatan Kejuruan',
+                'kelompok_urutan' => 2,
+                'mapel_urutan' => 900 + $mapil->id,
                 'nilai_akhir' => $scoreSem,
                 'predikat' => $predikat,
                 'deskripsi_tertinggi' => $descTinggi,

@@ -138,19 +138,19 @@ class RaporWikramaIndex extends Component
     public function getAvailableRayonsProperty()
     {
         if ($this->canSelectAll) {
-            return Rayon::with('pembimbing')->orderBy('nama')->get();
+            return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
         }
 
         $user = auth()->user();
         $authIds = array_filter([$user?->id, $user?->pegawai?->id]);
         if (!empty($authIds)) {
-            $myRayons = Rayon::with('pembimbing')->whereIn('pembimbing_id', $authIds)->orderBy('nama')->get();
+            $myRayons = Rayon::with('pembimbing.pegawai')->whereIn('pembimbing_id', $authIds)->orderBy('nama')->get();
             if ($myRayons->isNotEmpty()) {
                 return $myRayons;
             }
         }
 
-        return Rayon::with('pembimbing')->orderBy('nama')->get();
+        return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
     }
 
     public function getSelectedPeriodeModelProperty(): ?PeriodeRapor
@@ -169,8 +169,9 @@ class RaporWikramaIndex extends Component
     public function getSiswasProperty()
     {
         $activeTa = AcademicContext::currentTahunAjaran();
-        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing'])
-            ->where('is_active', true);
+        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai'])
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
 
         if ($this->filterScope === 'rayon') {
             if (!$this->selectedRayonId) {
@@ -232,7 +233,7 @@ class RaporWikramaIndex extends Component
             return null;
         }
 
-        $siswa = Siswa::with(['rombel.jurusan', 'rayon.pembimbing'])->find($this->previewSiswaId);
+        $siswa = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai'])->find($this->previewSiswaId);
         if (!$siswa) {
             return null;
         }

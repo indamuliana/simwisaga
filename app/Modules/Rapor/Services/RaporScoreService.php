@@ -30,6 +30,7 @@ class RaporScoreService
     protected ?PenilaianScoreCalculator $calculator = null;
     protected array $cohortCache = [];
     protected array $penugasansCache = [];
+    protected array $penugasansGroupedCache = [];
     protected array $strukturKurikulumCache = [];
     protected mixed $mapelSeniCache = null;
 
@@ -45,7 +46,7 @@ class RaporScoreService
      * Preload catatan, absensi, ekskul, dan prestasi untuk seluruh cohort siswa sekaligus.
      * Mengeliminasi query N+1 pada saat cetak rapor massal.
      */
-    public function preloadCohort(Collection $siswas, Semester $semester, ?int $periodeRaporId = null): void
+    public function preloadCohort(Collection $siswas, Semester $semester, ?int $periodeRaporId = null, ?string $untilDate = null): void
     {
         $siswaIds = $siswas->pluck('id')->filter()->all();
         if (empty($siswaIds)) {
@@ -67,6 +68,8 @@ class RaporScoreService
 
         if ($periode && $periode->tanggal_mulai && $periode->tanggal_selesai) {
             $absenQuery->whereBetween('tanggal', [$periode->tanggal_mulai, $periode->tanggal_selesai]);
+        } elseif ($untilDate) {
+            $absenQuery->whereDate('tanggal', '<=', $untilDate);
         }
 
         $absensiGrouped = $absenQuery->get()->groupBy('siswa_id');
@@ -164,6 +167,25 @@ class RaporScoreService
         foreach ($siswaIds as $sId) {
             $this->cohortCache['seni_budaya'][$sId] = $sbGrouped->get($sId, collect())->first();
         }
+
+        // 10. Preload Penugasan Mengajar beserta TP untuk seluruh rombel cohort
+        $rombelIds = $siswas->pluck('rombel_id')->filter()->unique()->values()->all();
+        if (!empty($rombelIds)) {
+            $allPms = PenugasanMengajar::with(['mapel.kelompokMapel', 'pegawai', 'tujuanPembelajarans'])
+                ->whereIn('rombel_id', $rombelIds)
+                ->where('semester_id', $semester->id)
+                ->get();
+
+            foreach ($rombelIds as $rId) {
+                $rPms = $allPms->where('rombel_id', $rId)->values();
+                $key = "{$rId}_{$semester->id}";
+                $this->penugasansGroupedCache[$key] = $rPms->groupBy('mapel_id');
+                $this->penugasansCache[$key] = $rPms
+                    ->sortBy(fn ($pm) => sprintf('%05d-%010d', 99999 - (int) ($pm->jp ?? 0), (int) $pm->id))
+                    ->groupBy('mapel_id')
+                    ->map(fn ($group) => $group->first());
+            }
+        }
     }
 
     /**
@@ -173,6 +195,7 @@ class RaporScoreService
     {
         $this->cohortCache = [];
         $this->penugasansCache = [];
+        $this->penugasansGroupedCache = [];
         $this->strukturKurikulumCache = [];
         $this->mapelSeniCache = null;
     }
@@ -687,23 +710,205 @@ class RaporScoreService
      */
     public function getPemerintahAcademicRecords(Siswa $siswa, Semester $semester): Collection
     {
-        $calc = app(\App\Modules\Penilaian\Services\PenilaianScoreCalculator::class);
-        $settings = \App\Modules\Penilaian\Models\PengaturanPenilaian::getActive();
+        $calc = $this->getCalculator();
+        $settings = $calc->getSettings($semester->tahun_ajaran_id);
+        $isGenap = str_contains(strtolower((string) $semester->semester), 'genap');
+        $b1Key = $isGenap ? '9M3' : '9M1';
+        $b2Key = $isGenap ? '9M4' : '9M2';
+        $rombel = $siswa->rombel;
 
-        $nilaiAkademiks = NilaiAkhir::with(['penugasanMengajar.mapel.kelompokMapel'])
+        // 1. Load Penugasan Mengajar (grouped per mapel_id untuk konsolidasi team teaching)
+        $penugasanKey = "{$siswa->rombel_id}_{$semester->id}";
+        if (!isset($this->penugasansGroupedCache[$penugasanKey])) {
+            $rPms = PenugasanMengajar::with(['mapel.kelompokMapel', 'pegawai', 'tujuanPembelajarans'])
+                ->where('rombel_id', $siswa->rombel_id)
+                ->where('semester_id', $semester->id)
+                ->get();
+            $this->penugasansGroupedCache[$penugasanKey] = $rPms->groupBy('mapel_id');
+        }
+        $penugasansByMapel = $this->penugasansGroupedCache[$penugasanKey];
+
+        // 2. Load data nilai siswa (memanfaatkan cohortCache bila tersedia)
+        $nilaiAkademiks = $this->cohortCache['nilai_akhir'][$siswa->id] ?? NilaiAkhir::with(['penugasanMengajar.mapel.kelompokMapel'])
             ->where('siswa_id', $siswa->id)
             ->whereHas('penugasanMengajar', fn($q) => $q->where('semester_id', $semester->id))
-            ->get();
+            ->get()
+            ->keyBy('penugasan_mengajar_id');
+
+        $allFormatifs = $this->cohortCache['nilai_formatif'][$siswa->id] ?? NilaiFormatif::where('siswa_id', $siswa->id)
+            ->whereNotNull('nilai')
+            ->get()
+            ->keyBy('tujuan_pembelajaran_id');
+
+        $allNhsRaw = $this->cohortCache['nilai_harian'][$siswa->id] ?? NilaiHarian::where('siswa_id', $siswa->id)->get();
+        $allSumatifs = $this->cohortCache['nilai_sumatif'][$siswa->id] ?? NilaiSumatif::where('siswa_id', $siswa->id)
+            ->get()
+            ->keyBy('penugasan_mengajar_id');
+
+        // 3. Susun daftar mapel berbasis Struktur Kurikulum (fallback ke Penugasan/NilaiAkhir jika SK kosong)
+        $strukturKurikulums = collect();
+        if ($rombel) {
+            $skKey = "{$rombel->tahun_ajaran_id}_{$rombel->jurusan_id}_{$rombel->tingkat}_" . ($isGenap ? 'genap' : 'ganjil');
+            if (!isset($this->strukturKurikulumCache[$skKey])) {
+                $this->strukturKurikulumCache[$skKey] = StrukturKurikulum::with(['mapel.kelompokMapel'])
+                    ->where('tahun_ajaran_id', $rombel->tahun_ajaran_id)
+                    ->where('jurusan_id', $rombel->jurusan_id)
+                    ->where('tingkat', $rombel->tingkat)
+                    ->where(function ($q) use ($isGenap) {
+                        if ($isGenap) {
+                            $q->where('jp_genap', '>', 0)
+                                ->orWhere(fn($sub) => $sub->where('jp_ganjil', 0)->where('jp_genap', 0)->where('jp_per_minggu', '>', 0));
+                        } else {
+                            $q->where('jp_ganjil', '>', 0)
+                                ->orWhere(fn($sub) => $sub->where('jp_ganjil', 0)->where('jp_genap', 0)->where('jp_per_minggu', '>', 0));
+                        }
+                    })
+                    ->orderBy('urutan')
+                    ->get();
+            }
+            $strukturKurikulums = $this->strukturKurikulumCache[$skKey];
+        }
+
+        $isExcluded = static function (Mapel $mapel): bool {
+            $kode = strtoupper(trim((string) $mapel->kode));
+            $nama = strtolower(trim((string) $mapel->nama));
+            return in_array($kode, ['PBP', 'P5'], true) || str_contains($nama, 'pembelajaran berbasis proyek');
+        };
+        $isSeniMapel = static function (Mapel $mapel): bool {
+            return strtolower(trim((string) $mapel->kode)) === 'seni' || str_contains(strtolower((string) $mapel->nama), 'seni budaya');
+        };
+
+        $mapelList = collect();
+        $mapelUrutanOverride = [];
+        $hasStruktur = $strukturKurikulums->isNotEmpty();
+
+        if ($hasStruktur) {
+            foreach ($strukturKurikulums as $sk) {
+                if (!$sk->mapel || $isExcluded($sk->mapel)) {
+                    continue;
+                }
+                if (!$mapelList->has($sk->mapel_id)) {
+                    $mapelList->put($sk->mapel_id, $sk->mapel);
+                    $mapelUrutanOverride[$sk->mapel_id] = $sk->urutan ?? ($sk->mapel->urutan ?? 999);
+                }
+            }
+        } else {
+            foreach ($penugasansByMapel as $mId => $pmGroup) {
+                $firstMapel = $pmGroup->first()?->mapel;
+                if ($firstMapel && !$isExcluded($firstMapel) && !$mapelList->has($mId)) {
+                    $mapelList->put($mId, $firstMapel);
+                }
+            }
+            foreach ($nilaiAkademiks as $na) {
+                $m = $na->penugasanMengajar?->mapel;
+                if ($m && !$isExcluded($m) && !$mapelList->has($m->id)) {
+                    $mapelList->put($m->id, $m);
+                }
+            }
+        }
+
+        $hasSeniInList = $mapelList->contains(fn ($m) => $isSeniMapel($m));
+        $allowSeniOnPemerintah = $hasSeniInList || (!$hasStruktur && ($rombel?->tingkat !== 'XI'));
 
         $rows = collect();
 
-        foreach ($nilaiAkademiks as $na) {
-            $pm = $na->penugasanMengajar;
-            $mapel = $pm?->mapel;
-            if (!$mapel) continue;
+        foreach ($mapelList as $mapelId => $mapel) {
+            if ($isSeniMapel($mapel)) {
+                continue; // Seni Budaya diproses dinamis di bawah
+            }
+
+            // Konsolidasi team teaching: 1 baris per mapel_id
+            $candidates = collect($penugasansByMapel->get($mapelId, collect()));
+            $naByMapel = $nilaiAkademiks->filter(fn ($item) => (int) ($item->penugasanMengajar?->mapel_id) === (int) $mapelId);
+            if ($candidates->isEmpty() && $naByMapel->isNotEmpty()) {
+                $candidates = $naByMapel->map(fn ($item) => $item->penugasanMengajar)->filter()->values();
+            }
+
+            $pm = $candidates->sortBy(function ($cand) use ($nilaiAkademiks, $allSumatifs, $allFormatifs) {
+                $hasNa = $nilaiAkademiks->has($cand->id);
+                $hasSum = $allSumatifs->has($cand->id);
+                $candTps = $cand->relationLoaded('tujuanPembelajarans') ? $cand->tujuanPembelajarans : collect();
+                $hasFmt = $candTps->contains(fn ($tp) => $allFormatifs->has($tp->id));
+                $hasScores = ($hasFmt || $hasSum || ($hasNa && $nilaiAkademiks->get($cand->id)?->nilai_akhir !== null)) ? 0 : 1;
+                $hasTps = $candTps->isNotEmpty() ? 0 : 1;
+                $jpRank = 99999 - (int) ($cand->jp ?? 0);
+                return sprintf('%d-%d-%05d-%010d', $hasScores, $hasTps, $jpRank, (int) $cand->id);
+            })->first();
 
             $kkm = (float) ($mapel->kkm_default ?? 75);
-            $predikat = $na->predikat ?? $calc->resolvePredikat($na->nilai_akhir, $kkm, $settings);
+            $na = $pm ? $nilaiAkademiks->get($pm->id) : null;
+            $nilaiAkhir = null;
+            $predikat = 'Belum Lengkap';
+            $descTinggi = '';
+            $descRendah = '';
+            $descManual = $na?->deskripsi_manual;
+
+            if ($pm) {
+                $allPmTps = ($pm->relationLoaded('tujuanPembelajarans') ? $pm->tujuanPembelajarans : $pm->tujuanPembelajarans()->get())
+                    ->sortBy('urutan')
+                    ->values();
+
+                $filterTpsByPeriod = static function (Collection $tps, string $target) use ($isGenap): Collection {
+                    return $tps->filter(function ($tp) use ($target, $isGenap) {
+                        if (!empty($tp->target_periode)) {
+                            return $tp->target_periode === $target;
+                        }
+                        if (!empty($tp->alokasi_ah)) {
+                            $derived = match ($tp->alokasi_ah) {
+                                'AH 1', 'AH 2' => '9M1',
+                                'AH 3', 'AH 4' => '9M2',
+                                'AH 5', 'AH 6' => '9M3',
+                                'AH 7', 'AH 8' => '9M4',
+                                default => null,
+                            };
+                            if ($derived) {
+                                return $derived === $target;
+                            }
+                        }
+                        $tpUrutan = (int) ($tp->urutan ?? 1);
+                        $derived = $isGenap ? ($tpUrutan > 2 ? '9M4' : '9M3') : ($tpUrutan > 2 ? '9M2' : '9M1');
+                        return $derived === $target;
+                    })->sortBy('urutan')->values();
+                };
+
+                $tpsB1 = $filterTpsByPeriod($allPmTps, $b1Key);
+                $tpsB2 = $filterTpsByPeriod($allPmTps, $b2Key);
+
+                $tpScores = [];
+                foreach ($allPmTps as $tp) {
+                    $nf = $allFormatifs->get($tp->id);
+                    if ($nf && $nf->nilai !== null && is_numeric($nf->nilai)) {
+                        $tpScores[$tp->id] = (float) $nf->nilai;
+                    }
+                }
+
+                $sumRec = $allSumatifs->get($pm->id);
+                $stsVal = ($sumRec && $sumRec->sts !== null && is_numeric($sumRec->sts)) ? (float) $sumRec->sts : null;
+                $sasVal = ($sumRec && $sumRec->sas !== null && is_numeric($sumRec->sas)) ? (float) $sumRec->sas : null;
+
+                $hasRaw = !empty($tpScores) || $stsVal !== null || $sasVal !== null;
+
+                if ($hasRaw) {
+                    $nh1Rec = $allNhsRaw->first(fn ($r) => (int) $r->penugasan_mengajar_id === (int) $pm->id && $r->target_periode === $b1Key);
+                    $nh2Rec = $allNhsRaw->first(fn ($r) => (int) $r->penugasan_mengajar_id === (int) $pm->id && $r->target_periode === $b2Key);
+                    $nh1 = $nh1Rec && $nh1Rec->nilai !== null ? (float) $nh1Rec->nilai : null;
+                    $nh2 = $nh2Rec && $nh2Rec->nilai !== null ? (float) $nh2Rec->nilai : null;
+
+                    $resB1 = $calc->calculate9MBlock($tpScores, $nh1, $stsVal, $kkm, $tpsB1, null, $settings, true);
+                    $resB2 = $calc->calculate9MBlock($tpScores, $nh2, $sasVal, $kkm, $tpsB2, null, $settings, true);
+                    $resSem = $calc->calculatePemerintahSemester($resB1, $resB2, $tpScores, $allPmTps, $kkm, $settings);
+
+                    $nilaiAkhir = $resSem['nilai_akhir'];
+                    $predikat = $resSem['predikat'];
+                    $descTinggi = $resSem['deskripsi_tertinggi'] ?? '';
+                    $descRendah = $resSem['deskripsi_terendah'] ?? '';
+                } elseif ($na && $na->nilai_akhir !== null) {
+                    $nilaiAkhir = $na->nilai_akhir;
+                    $predikat = $na->predikat ?? $calc->resolvePredikat((float) $na->nilai_akhir, $kkm, $settings);
+                    $descTinggi = (string) ($na->deskripsi_tertinggi ?? '');
+                    $descRendah = (string) ($na->deskripsi_terendah ?? '');
+                }
+            }
 
             $rows->push((object) [
                 'is_seni' => false,
@@ -714,61 +919,97 @@ class RaporScoreService
                 'kelompok_kode' => $mapel->kelompokMapel?->kode ?? 'A',
                 'kelompok_nama' => $mapel->kelompokMapel?->nama ?? 'Muatan Umum',
                 'kelompok_urutan' => $mapel->kelompokMapel?->urutan ?? 99,
-                'mapel_urutan' => $mapel->urutan ?? 999,
-                'nilai_akhir' => $na->nilai_akhir,
+                'mapel_urutan' => $mapelUrutanOverride[$mapelId] ?? ($mapel->urutan ?? 999),
+                'nilai_akhir' => $nilaiAkhir,
                 'predikat' => $predikat,
-                'deskripsi_tertinggi' => $na->deskripsi_tertinggi,
-                'deskripsi_terendah' => $na->deskripsi_terendah,
-                'deskripsi_manual' => $na->deskripsi_manual,
+                'deskripsi_tertinggi' => $descTinggi,
+                'deskripsi_terendah' => $descRendah,
+                'deskripsi_manual' => $descManual,
             ]);
         }
 
-        // Integrasi Seni Budaya (Jika terdaftar aktif)
-        $sbAnggota = $this->cohortCache['seni_budaya'][$siswa->id] ?? SeniBudayaAnggota::with('seniBudaya')
-            ->where('siswa_id', $siswa->id)
-            ->where('semester_id', $semester->id)
-            ->where('status_keanggotaan', 'aktif')
-            ->first();
+        // Integrasi Seni Budaya (khusus bila termasuk Struktur Kurikulum siswa — Kelas X saja)
+        if ($allowSeniOnPemerintah) {
+            $sbAnggota = $this->cohortCache['seni_budaya'][$siswa->id] ?? SeniBudayaAnggota::with('seniBudaya')
+                ->where('siswa_id', $siswa->id)
+                ->where('semester_id', $semester->id)
+                ->where('status_keanggotaan', 'aktif')
+                ->first();
 
-        if ($sbAnggota && $sbAnggota->seniBudaya) {
-            $customMapelNama = 'Seni Budaya: ' . $sbAnggota->seniBudaya->nama;
-            $sbScore = $sbAnggota->nilai_akhir;
-            $evals = $sbAnggota->deskripsi_evaluations ?? [];
-            $semKey = str_contains(strtolower($semester->semester), 'genap') ? 'SAT' : 'SAS';
-            $sbDesc = $evals[$semKey] ?? [];
+            $seniMapelRow = $mapelList->first(fn ($m) => $isSeniMapel($m));
 
-            $existingIndex = $rows->search(function ($item) {
-                $kode = strtolower($item->mapel?->kode ?? '');
-                $nama = strtolower($item->mapel?->nama ?? '');
-                return $kode === 'seni' || str_contains($nama, 'seni budaya');
-            });
+            if ($sbAnggota && $sbAnggota->seniBudaya) {
+                $customMapelNama = 'Seni Budaya: ' . $sbAnggota->seniBudaya->nama;
+                $sbKkm = (float) ($sbAnggota->seniBudaya?->kkm ?? 75);
+                $sbScore = null;
 
-            $sbKkm = (float) ($sbAnggota->seniBudaya?->kkm ?? 75);
-            $sbItem = (object) [
-                'is_seni' => true,
-                'mapel' => $existingIndex !== false ? $rows[$existingIndex]->mapel : new Mapel(['kode' => 'SENI', 'nama' => $customMapelNama, 'urutan' => 6]),
-                'mapel_nama' => $customMapelNama,
-                'kkm' => $sbKkm,
-                'kelompok' => $existingIndex !== false ? $rows[$existingIndex]->kelompok : null,
-                'kelompok_kode' => 'A',
-                'kelompok_nama' => 'Muatan Umum',
-                'kelompok_urutan' => 1,
-                'mapel_urutan' => 6,
-                'nilai_akhir' => $sbScore,
-                'predikat' => $calc->resolvePredikat($sbScore, $sbKkm, $settings),
-                'deskripsi_tertinggi' => $sbDesc['deskripsi_tertinggi'] ?? $sbAnggota->deskripsi_tertinggi,
-                'deskripsi_terendah' => $sbDesc['deskripsi_terendah'] ?? $sbAnggota->deskripsi_terendah,
-                'deskripsi_manual' => $sbDesc['deskripsi_manual'] ?? $sbAnggota->deskripsi_manual,
-            ];
+                if ($sbAnggota->nilai_akhir_sts_1 !== null && $sbAnggota->nilai_akhir_sas !== null) {
+                    $sbScore = (float) round((((float) $sbAnggota->nilai_akhir_sts_1) + ((float) $sbAnggota->nilai_akhir_sas)) / 2, 0);
+                } elseif ($sbAnggota->nilai_akhir !== null) {
+                    $sbScore = (float) $sbAnggota->nilai_akhir;
+                }
 
-            if ($existingIndex !== false) {
-                $rows[$existingIndex] = $sbItem;
-            } else {
-                $rows->push($sbItem);
+                $evals = $sbAnggota->deskripsi_evaluations ?? [];
+                $semKey = $isGenap ? 'SAT' : 'SAS';
+                $sbDesc = $evals[$semKey] ?? [];
+                $sbDescTinggi = '';
+                $sbDescRendah = '';
+                $sbDescManual = $sbDesc['deskripsi_manual'] ?? $sbAnggota->deskripsi_manual;
+
+                if ($sbScore !== null) {
+                    $sbDescTinggi = (string) ($sbDesc['deskripsi_tertinggi'] ?? $sbAnggota->deskripsi_tertinggi ?? '');
+                    $sbDescRendah = (string) ($sbDesc['deskripsi_terendah'] ?? $sbAnggota->deskripsi_terendah ?? '');
+                    if ($sbDescTinggi === '' && $sbDescRendah === '') {
+                        $sbTp = SeniBudayaTp::where('seni_budaya_id', $sbAnggota->seni_budaya_id)
+                            ->where('semester_id', $semester->id)
+                            ->where('is_active', true)
+                            ->orderByRaw("CASE WHEN target_asesmen = ? THEN 0 ELSE 1 END", [$semKey])
+                            ->orderBy('urutan')
+                            ->first();
+                        if ($sbTp && trim((string) $sbTp->deskripsi) !== '') {
+                            $cleanTp = lcfirst(rtrim(preg_replace('/^(Peserta didik mampu|Siswa mampu|Murid mampu|Murid dapat|Anak-anak mampu|Mampu|Dapat)\s+/i', '', trim((string) $sbTp->deskripsi)), '.'));
+                            $sbDescTinggi = ($sbScore >= 90 ? 'Menunjukkan penguasaan yang sangat baik dalam ' : ($sbScore >= 80 ? 'Menunjukkan penguasaan yang baik dalam ' : ($sbScore >= $sbKkm ? 'Cukup menguasai dalam ' : 'Perlu bimbingan dalam '))) . $cleanTp . '.';
+                        }
+                    }
+                }
+
+                $rows->push((object) [
+                    'is_seni' => true,
+                    'mapel' => $seniMapelRow ?: new Mapel(['kode' => 'SENI', 'nama' => $customMapelNama, 'urutan' => 6]),
+                    'mapel_nama' => $customMapelNama,
+                    'kkm' => $sbKkm,
+                    'kelompok' => $seniMapelRow?->kelompokMapel,
+                    'kelompok_kode' => $seniMapelRow?->kelompokMapel?->kode ?? 'A',
+                    'kelompok_nama' => $seniMapelRow?->kelompokMapel?->nama ?? 'Muatan Umum',
+                    'kelompok_urutan' => $seniMapelRow?->kelompokMapel?->urutan ?? 1,
+                    'mapel_urutan' => ($seniMapelRow && isset($mapelUrutanOverride[$seniMapelRow->id])) ? $mapelUrutanOverride[$seniMapelRow->id] : 6,
+                    'nilai_akhir' => $sbScore,
+                    'predikat' => $calc->resolvePredikat($sbScore, $sbKkm, $settings),
+                    'deskripsi_tertinggi' => $sbDescTinggi,
+                    'deskripsi_terendah' => $sbDescRendah,
+                    'deskripsi_manual' => $sbDescManual,
+                ]);
+            } elseif ($seniMapelRow) {
+                $rows->push((object) [
+                    'is_seni' => true,
+                    'mapel' => $seniMapelRow,
+                    'mapel_nama' => 'Seni Budaya',
+                    'kkm' => (float) ($seniMapelRow->kkm_default ?? 75),
+                    'kelompok' => $seniMapelRow->kelompokMapel,
+                    'kelompok_kode' => $seniMapelRow->kelompokMapel?->kode ?? 'A',
+                    'kelompok_nama' => $seniMapelRow->kelompokMapel?->nama ?? 'Muatan Umum',
+                    'kelompok_urutan' => $seniMapelRow->kelompokMapel?->urutan ?? 1,
+                    'mapel_urutan' => $mapelUrutanOverride[$seniMapelRow->id] ?? 6,
+                    'nilai_akhir' => null,
+                    'predikat' => 'Belum Lengkap',
+                    'deskripsi_tertinggi' => '',
+                    'deskripsi_terendah' => '',
+                    'deskripsi_manual' => null,
+                ]);
             }
         }
 
-        // Integrasi Mapel Pilihan (Kelompok C)
+        // Integrasi Mapel Pilihan (Masuk ke B. Muatan Kejuruan di Rapor Pemerintah)
         $mapilRows = app(MapelPilihanScoreService::class)->getStudentRecordsForPemerintah($siswa, $semester);
         foreach ($mapilRows as $mRow) {
             $rows->push($mRow);
@@ -861,7 +1102,7 @@ class RaporScoreService
     /**
      * Ambil Rekap Ketidakhadiran (S/I/A) beserta rincian tanggal kejadian
      */
-    public function getRekapAbsen(int $siswaId, int $semesterId, ?PeriodeRapor $periode = null): array
+    public function getRekapAbsen(int $siswaId, int $semesterId, ?PeriodeRapor $periode = null, ?string $untilDate = null): array
     {
         if (isset($this->cohortCache['absen'][$siswaId])) {
             return $this->cohortCache['absen'][$siswaId];
@@ -872,6 +1113,8 @@ class RaporScoreService
 
         if ($periode && $periode->tanggal_mulai && $periode->tanggal_selesai) {
             $query->whereBetween('tanggal', [$periode->tanggal_mulai, $periode->tanggal_selesai]);
+        } elseif ($untilDate) {
+            $query->whereDate('tanggal', '<=', $untilDate);
         }
 
         $abs = $query->get()->groupBy(function ($item) {

@@ -79,7 +79,8 @@ class PenilaianScoreCalculator
         float $kkm,
         Collection $tps,
         ?string $manualNarrative = null,
-        ?PengaturanPenilaian $settings = null
+        ?PengaturanPenilaian $settings = null,
+        bool $allowBelowKkm = false
     ): array {
         $cfg = $settings ?: $this->getSettings();
         $bobotTp = $cfg->bobot_tp ?? 50;
@@ -128,6 +129,10 @@ class PenilaianScoreCalculator
             if ($bobotTp > 0) {
                 $missingItems[] = 'TP (Tujuan Pembelajaran belum dibuat)';
             }
+        } elseif ($allowBelowKkm) {
+            if (empty($validTpScores)) {
+                $missingItems[] = 'TP';
+            }
         } else {
             foreach ($tps as $tp) {
                 if (!isset($validTpScores[$tp->id])) {
@@ -173,14 +178,14 @@ class PenilaianScoreCalculator
             $nilaiAkhir = null;
             $deskripsiTinggi = 'Segera selesaikan nilai ' . implode(', ', $missingItems) . '.';
             $deskripsiRendah = '';
-        } elseif ($hasBelowKkm) {
+        } elseif ($hasBelowKkm && !$allowBelowKkm) {
             $status = 'belum_kompeten';
             $predikat = 'Belum Kompeten';
             $nilaiAkhir = null;
             $deskripsiTinggi = 'Nilai belum kompeten, silakan hubungi guru yang bersangkutan.';
             $deskripsiRendah = '';
         } else {
-            $status = 'kompeten';
+            $status = $hasBelowKkm ? 'belum_kompeten' : 'kompeten';
             // Formula: ((Rata TP * bobot_tp) + (Sumatif * bobot_sts) + (NH * bobot_nh)) / 100
             $totalBobot = $bobotTp + $bobotSts + $bobotNh;
             if ($totalBobot <= 0) {
@@ -473,6 +478,172 @@ class PenilaianScoreCalculator
             'deskripsi' => $combinedDesc,
             'deskripsi_tertinggi' => $combinedHighest,
             'deskripsi_terendah' => $combinedLowest,
+        ];
+    }
+
+    /**
+     * Narasi ringkas 2 bagian standar Kemdikbud untuk Rapor Pemerintah Semester:
+     * 1 TP capaian tertinggi + 1 TP yang paling perlu bimbingan/peningkatan.
+     * Otomatis mengabaikan TP placeholder (mis. "[Menunggu deskripsi guru]").
+     */
+    public function generatePemerintahSemesterNarration(array $validTpScores, Collection $tps, float $kkm = 75): array
+    {
+        $cleanDesc = function (?string $raw): string {
+            $trimmed = trim(preg_replace('/\s+/u', ' ', (string) $raw));
+            if ($trimmed === '') {
+                return '';
+            }
+            if (stripos($trimmed, '[Menunggu deskripsi') === 0 || stripos($trimmed, '[Placeholder') === 0) {
+                return '';
+            }
+            $c = preg_replace('/^(?:Peserta didik|Siswa|Murid|Anak-anak)\s+(?:mampu\s+|dapat\s+)?|^(?:Mampu|Dapat)\s+/i', '', $trimmed);
+            return lcfirst(rtrim((string) $c, '.'));
+        };
+
+        $candidates = [];
+        foreach ($tps as $tp) {
+            $score = $validTpScores[$tp->id] ?? null;
+            if ($score === null || $score === '' || !is_numeric($score)) {
+                continue;
+            }
+            $desc = $cleanDesc($tp->deskripsi ?? $tp->deskripsi_tp ?? '');
+            if ($desc === '') {
+                continue;
+            }
+            $periodRank = match (strtoupper((string) ($tp->target_periode ?? ''))) {
+                '9M2', '9M4' => 2,
+                default => 1,
+            };
+            $candidates[] = [
+                'id' => $tp->id,
+                'score' => (float) $score,
+                'desc' => $desc,
+                'period_rank' => $periodRank,
+                'urutan' => (int) ($tp->urutan ?? 999),
+            ];
+        }
+
+        if (empty($candidates)) {
+            return ['deskripsi_tertinggi' => '', 'deskripsi_terendah' => ''];
+        }
+
+        $getPrefixTinggi = function (float $score) use ($kkm): string {
+            if ($score >= 90) return 'Menunjukkan penguasaan yang sangat baik dalam ';
+            if ($score >= 80) return 'Menunjukkan penguasaan yang baik dalam ';
+            if ($score >= $kkm) return 'Cukup menguasai dalam ';
+            return 'Perlu bimbingan dalam ';
+        };
+
+        $getPrefixRendah = function (float $score) use ($kkm): string {
+            if ($score < $kkm) return 'Perlu bimbingan dalam ';
+            if ($score < 85) return 'Perlu peningkatan dan latihan dalam ';
+            return 'Perlu pemantapan dalam ';
+        };
+
+        // Urutkan tertinggi (tie-breaker: periode lebih akhir, lalu urutan terkecil)
+        $bestList = $candidates;
+        usort($bestList, function ($a, $b) {
+            if ($b['score'] !== $a['score']) return $b['score'] <=> $a['score'];
+            if ($b['period_rank'] !== $a['period_rank']) return $b['period_rank'] <=> $a['period_rank'];
+            return $a['urutan'] <=> $b['urutan'];
+        });
+        $best = $bestList[0];
+
+        if (count($candidates) === 1) {
+            if ($best['score'] >= $kkm) {
+                return [
+                    'deskripsi_tertinggi' => $getPrefixTinggi($best['score']) . $best['desc'] . '.',
+                    'deskripsi_terendah' => '',
+                ];
+            }
+            return [
+                'deskripsi_tertinggi' => '',
+                'deskripsi_terendah' => 'Perlu bimbingan dalam ' . $best['desc'] . '.',
+            ];
+        }
+
+        // Urutkan terendah (tie-breaker: urutan terkecil)
+        $worstList = $candidates;
+        usort($worstList, function ($a, $b) {
+            if ($a['score'] !== $b['score']) return $a['score'] <=> $b['score'];
+            if ($a['period_rank'] !== $b['period_rank']) return $a['period_rank'] <=> $b['period_rank'];
+            return $a['urutan'] <=> $b['urutan'];
+        });
+        $worst = $worstList[0];
+
+        if ($best['score'] === $worst['score']) {
+            if ($best['score'] >= $kkm) {
+                return [
+                    'deskripsi_tertinggi' => $getPrefixTinggi($best['score']) . $best['desc'] . '.',
+                    'deskripsi_terendah' => '',
+                ];
+            }
+            return [
+                'deskripsi_tertinggi' => '',
+                'deskripsi_terendah' => 'Perlu bimbingan dalam ' . $worst['desc'] . '.',
+            ];
+        }
+
+        // Pastikan TP terendah berbeda dari TP tertinggi bila tersedia
+        if ($worst['id'] === $best['id']) {
+            foreach ($worstList as $cand) {
+                if ($cand['id'] !== $best['id']) {
+                    $worst = $cand;
+                    break;
+                }
+            }
+        }
+
+        $descTinggi = $best['score'] >= $kkm
+            ? $getPrefixTinggi($best['score']) . $best['desc'] . '.'
+            : '';
+
+        $descRendah = $getPrefixRendah($worst['score']) . $worst['desc'] . '.';
+
+        return [
+            'deskripsi_tertinggi' => $descTinggi,
+            'deskripsi_terendah' => $descRendah,
+        ];
+    }
+
+    /**
+     * Hitung Nilai Akhir Semester khusus Rapor Pemerintah:
+     * Rata-rata murni ROUND((NA_9M1 + NA_9M2) / 2) — tetap dihitung meski ada skor < 75.
+     * Jika salah satu blok belum lengkap/kosong -> nilai_akhir = null (tampil '-').
+     */
+    public function calculatePemerintahSemester(
+        ?array $block1,
+        ?array $block2,
+        array $allSemTpScores,
+        Collection $allSemTps,
+        float $kkm,
+        ?PengaturanPenilaian $settings = null
+    ): array {
+        $na1 = $block1['nilai_akhir'] ?? null;
+        $na2 = $block2['nilai_akhir'] ?? null;
+
+        if ($na1 === null || $na2 === null) {
+            return [
+                'status' => 'belum_lengkap',
+                'nilai_akhir' => null,
+                'predikat' => 'Belum Lengkap',
+                'deskripsi' => '',
+                'deskripsi_tertinggi' => '',
+                'deskripsi_terendah' => '',
+            ];
+        }
+
+        $naSemester = (float) round((((float) $na1) + ((float) $na2)) / 2, 0);
+        $predikat = $this->resolvePredikat($naSemester, $kkm, $settings);
+        $narr = $this->generatePemerintahSemesterNarration($allSemTpScores, $allSemTps, $kkm);
+
+        return [
+            'status' => $naSemester < $kkm ? 'belum_kompeten' : 'kompeten',
+            'nilai_akhir' => $naSemester,
+            'predikat' => $predikat,
+            'deskripsi' => trim($narr['deskripsi_tertinggi'] . ($narr['deskripsi_terendah'] ? ' ' . $narr['deskripsi_terendah'] : '')),
+            'deskripsi_tertinggi' => $narr['deskripsi_tertinggi'],
+            'deskripsi_terendah' => $narr['deskripsi_terendah'],
         ];
     }
 }

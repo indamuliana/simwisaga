@@ -74,7 +74,7 @@
                     <select wire:model.live="selectedRayonId" class="w-full text-xs font-semibold rounded-xl border-border bg-surface text-text-main focus:ring-primary focus:border-primary">
                         @foreach($this->availableRayons as $ray)
                             <option value="{{ $ray->id }}">
-                                {{ $ray->nama }} {{ $ray->pembimbing ? '— ' . ($ray->pembimbing->nama_lengkap ?? $ray->pembimbing->name) : '' }}
+                                {{ $ray->nama }}{{ $ray->nama_pembimbing ? ' — ' . $ray->nama_pembimbing : '' }}
                             </option>
                         @endforeach
                     </select>
@@ -132,7 +132,7 @@
                         <th class="py-3 px-4">Nama Siswa</th>
                         <th class="py-3 px-4">NISN / NIS</th>
                         <th class="py-3 px-4">{{ $filterScope === 'rayon' ? 'Kelas / Rombel' : 'Rayon' }}</th>
-                        <th class="py-3 px-4">Wali Kelas</th>
+                        <th class="py-3 px-4">Pembimbing Siswa</th>
                         <th class="py-3 px-4 text-center w-60">Opsi Cetak Berkas</th>
                     </tr>
                 </thead>
@@ -159,7 +159,7 @@
                                 @endif
                             </td>
                             <td class="py-3 px-4 text-text-secondary text-[11px]">
-                                {{ $siswa->rombel?->waliKelas?->nama_lengkap ?? ($siswa->rombel?->waliKelas?->name ?? '-') }}
+                                {{ $siswa->rayon?->nama_pembimbing ?: '-' }}
                             </td>
                             <td class="py-3 px-4 text-center">
                                 <div class="flex items-center justify-center gap-1.5">
