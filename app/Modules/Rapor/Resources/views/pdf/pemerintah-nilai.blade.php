@@ -4,8 +4,8 @@
 	<meta charset="UTF-8">
 	<title>Rapor Pemerintah - {{ count($studentsData) === 1 ? ($studentsData[0]['siswa']->nama ?? 'Siswa') : 'Kumpulan Rapor' }}</title>
 	<style>
-		/* Margin kertas standar dokumen: 2,54 cm (72pt) di semua sisi. Atas = 72pt kosong + 75pt ruang kop identitas yang digambar via page_script. */
-		@page { margin: 147pt 72pt 72pt 72pt; }
+		/* Margin kertas: 2 cm (56.69pt) di semua sisi. Atas = 56.69pt kosong + 75pt ruang kop identitas yang digambar via page_script. */
+		@page { margin: 131.69pt 56.69pt 56.69pt 56.69pt; }
 		body { font-family: 'Times New Roman', Times, serif; font-size: 9.5pt; line-height: 1.4; color: #000; margin: 0; padding: 0; }
 		
 		.data-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 9pt; }
@@ -296,18 +296,18 @@ if (isset($pdf)) {
 			$fontSize = 9;
 			$color = [0, 0, 0];
 			$w = $canvas->get_width();
-			// Margin standar 2,54 cm (72pt) di semua sisi
-			$mTop = 72;
-			$mLeft = 72;
-			$contentW = $w - $mLeft - 72;
-			$xRight = $mLeft + 290;
+			// Margin 2 cm (56.69pt) di semua sisi
+			$mTop = 56.69;
+			$mLeft = 56.69;
+			$contentW = $w - $mLeft - 56.69;
+			$xRight = $mLeft + 305;
 
 			$namaWords = preg_split('/\s+/', trim((string) $meta['nama'])) ?: ['-'];
 			$namaLines = [''];
 			foreach ($namaWords as $word) {
 				$idxLine = count($namaLines) - 1;
 				$candidate = $namaLines[$idxLine] === '' ? $word : $namaLines[$idxLine] . ' ' . $word;
-				if ($fontMetrics->get_text_width($candidate, $fontBold, $fontSize) <= 215 || $namaLines[$idxLine] === '') {
+				if ($fontMetrics->get_text_width($candidate, $fontBold, $fontSize) <= 230 || $namaLines[$idxLine] === '') {
 					$namaLines[$idxLine] = $candidate;
 				} elseif (count($namaLines) < 2) {
 					$namaLines[] = $word;
