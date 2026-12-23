@@ -8,6 +8,7 @@ use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Sistem\Models\School;
 use App\Modules\Sistem\Models\PeriodeRapor;
+use App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService;
 use App\Modules\Rapor\Services\RaporScoreService;
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -54,6 +55,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
         }
 
         $service = app(RaporScoreService::class);
+        $catatanGenerator = app(CatatanWaliKelasGeneratorService::class);
         $service->clearCache();
         $service->preloadCohort($siswas, $semester, $periode?->id);
         $targetKey = $service->resolveTargetPeriodKey($periode, $semester);
@@ -63,10 +65,19 @@ Route::middleware('can:rapor.lihat')->group(function () {
         foreach ($siswas as $siswa) {
             $records = $service->getWikramaAcademicRecords($siswa, $semester, $targetKey);
             $groupedAcademic = $service->groupAcademicRecords($records);
-            $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, $periode?->id);
             $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, $periode);
             $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $targetKey);
             $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, $periode?->id);
+            $catatan = $catatanGenerator->resolveCatatan(
+                $service->getCatatanForSiswa($siswa->id, $semester->id, $periode?->id),
+                $siswa,
+                $records,
+                $rekapAbsen,
+                $ekskuls,
+                $prestasis,
+                $semester,
+                $periode,
+            );
 
             $studentsData[] = [
                 'siswa' => $siswa,
@@ -123,6 +134,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
         }
 
         $service = app(RaporScoreService::class);
+        $catatanGenerator = app(CatatanWaliKelasGeneratorService::class);
         $service->clearCache();
         $service->preloadCohort($siswas, $semester, null, $tanggal);
         $studentsData = [];
@@ -130,10 +142,19 @@ Route::middleware('can:rapor.lihat')->group(function () {
         foreach ($siswas as $siswa) {
             $records = $service->getPemerintahAcademicRecords($siswa, $semester);
             $groupedAcademic = $service->groupAcademicRecords($records);
-            $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, null);
             $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
             $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
             $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
+            $catatan = $catatanGenerator->resolveCatatan(
+                $service->getCatatanForSiswa($siswa->id, $semester->id, null),
+                $siswa,
+                $records,
+                $rekapAbsen,
+                $ekskuls,
+                $prestasis,
+                $semester,
+                null,
+            );
 
             $studentsData[] = [
                 'siswa' => $siswa,
@@ -169,15 +190,25 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $periode = $periodeId ? PeriodeRapor::find($periodeId) : null;
 
         $service = app(RaporScoreService::class);
+        $catatanGenerator = app(CatatanWaliKelasGeneratorService::class);
         $targetKey = $service->resolveTargetPeriodKey($periode, $semester);
         $periodMeta = $service->getPeriodMeta($targetKey);
 
         $records = $service->getWikramaAcademicRecords($siswa, $semester, $targetKey);
         $groupedAcademic = $service->groupAcademicRecords($records);
-        $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, $periode?->id);
         $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, $periode);
         $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $targetKey);
         $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, $periode?->id);
+        $catatan = $catatanGenerator->resolveCatatan(
+            $service->getCatatanForSiswa($siswa->id, $semester->id, $periode?->id),
+            $siswa,
+            $records,
+            $rekapAbsen,
+            $ekskuls,
+            $prestasis,
+            $semester,
+            $periode,
+        );
 
         $studentsData = [
             [
@@ -213,12 +244,22 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $tanggal = request('tanggal', date('Y-m-d'));
 
         $service = app(RaporScoreService::class);
+        $catatanGenerator = app(CatatanWaliKelasGeneratorService::class);
         $records = $service->getPemerintahAcademicRecords($siswa, $semester);
         $groupedAcademic = $service->groupAcademicRecords($records);
-        $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, null);
         $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
         $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
         $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
+        $catatan = $catatanGenerator->resolveCatatan(
+            $service->getCatatanForSiswa($siswa->id, $semester->id, null),
+            $siswa,
+            $records,
+            $rekapAbsen,
+            $ekskuls,
+            $prestasis,
+            $semester,
+            null,
+        );
 
         $studentsData = [
             [

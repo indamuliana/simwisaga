@@ -15,8 +15,27 @@
             </p>
         </div>
 
-        <!-- Tombol Simpan Teratas -->
-        <div class="flex items-center gap-2">
+        <!-- Tombol Aksi & Simpan Teratas -->
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button"
+                    wire:click="generateBulkAuto(false)"
+                    wire:loading.attr="disabled"
+                    class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Buat catatan otomatis berdasarkan hasil rapor hanya untuk siswa yang masih kosong">
+                <svg wire:loading wire:target="generateBulkAuto(false)" class="animate-spin w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                </svg>
+                <span>✨ Generate Otomatis (Kosong)</span>
+            </button>
+            <button type="button"
+                    wire:click="generateBulkAuto(true)"
+                    wire:confirm="Timpa catatan seluruh siswa yang tampil dengan variasi otomatis baru?"
+                    wire:loading.attr="disabled"
+                    class="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Buat ulang variasi kalimat otomatis untuk seluruh siswa yang tampil">
+                <span>🎲 Variasi Ulang Semua</span>
+            </button>
             <button type="button"
                     wire:click="saveCatatan"
                     wire:loading.attr="disabled"
@@ -157,6 +176,41 @@
                                 {{ $siswa->rayon->nama ?? '-' }}
                             </span>
                         </div>
+
+                        @php($sum = $siswaSummaries[$siswa->id] ?? null)
+                        @if($sum)
+                            <div class="pl-8 flex flex-wrap gap-1 pt-1 text-[10px]">
+                                @if($sum['rata_rata'] !== null)
+                                    <span class="px-1.5 py-0.5 rounded bg-surface-hover text-text-main font-semibold">
+                                        Rata-rata: {{ number_format($sum['rata_rata'], 1) }}
+                                    </span>
+                                @endif
+                                @if($sum['belum_tuntas_count'] > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold">
+                                        {{ $sum['belum_tuntas_count'] }} belum tuntas
+                                    </span>
+                                @endif
+                                @if($sum['belum_lengkap_count'] > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold">
+                                        {{ $sum['belum_lengkap_count'] }} belum lengkap
+                                    </span>
+                                @endif
+                                @if($sum['alpa'] > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold">
+                                        Alpa: {{ $sum['alpa'] }}
+                                    </span>
+                                @elseif($sum['absen_tier'] === 'sempurna')
+                                    <span class="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                        Hadir penuh
+                                    </span>
+                                @endif
+                                @if(!empty($sum['best_ekskul']))
+                                    <span class="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold">
+                                        {{ $sum['best_ekskul'] }}: {{ $sum['best_ekskul_predikat'] }}
+                                    </span>
+                                @endif
+                            </div>
+                        @endif
                     </div>
 
                     <!-- Textarea & Template Cepat (Kanan) -->
@@ -168,7 +222,14 @@
                             
                             <!-- Template Pills -->
                             <div class="flex flex-wrap items-center gap-1 text-[10px]">
-                                <span class="text-text-muted">Template cepat:</span>
+                                @php($hasManual = trim($catatans[$siswa->id] ?? '') !== '')
+                                <button type="button"
+                                        wire:click="generateAutoCatatan({{ $siswa->id }}, {{ $hasManual ? 'true' : 'false' }})"
+                                        class="px-2 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition-colors cursor-pointer"
+                                        title="Susun catatan otomatis sesuai nilai, absensi, ekskul, dan prestasi siswa">
+                                    {{ $hasManual ? '🎲 Variasi Lain' : '✨ Buat Otomatis' }}
+                                </button>
+                                <span class="text-text-muted ml-1">Template:</span>
                                 <button type="button"
                                         wire:click="applyTemplate({{ $siswa->id }}, 'sangat_baik')"
                                         class="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-semibold transition-colors cursor-pointer"
@@ -213,10 +274,24 @@
 
                         <textarea
                             wire:model.defer="catatans.{{ $siswa->id }}"
-                            rows="2"
-                            placeholder="Tuliskan catatan motivasi dan perkembangan karakter peserta didik..."
+                            rows="3"
+                            placeholder="Tuliskan catatan motivasi dan perkembangan karakter peserta didik (jika kosong, catatan otomatis berbasis hasil rapor akan dicetak)..."
                             class="w-full text-xs p-2.5 rounded-xl border border-border bg-surface text-text-main focus:ring-2 focus:ring-primary focus:border-primary leading-relaxed font-sans resize-y"
                         ></textarea>
+
+                        @if(trim($catatans[$siswa->id] ?? '') === '' && !empty($autoPreviews[$siswa->id]))
+                            <div class="p-2.5 rounded-xl bg-surface-hover/50 border border-dashed border-border text-[11px] flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div class="text-text-secondary leading-relaxed">
+                                    <span class="font-bold text-indigo-700 dark:text-indigo-300">Otomatis saat cetak (bila kosong):</span>
+                                    <span class="italic">{{ $autoPreviews[$siswa->id] }}</span>
+                                </div>
+                                <button type="button"
+                                        wire:click="generateAutoCatatan({{ $siswa->id }}, false)"
+                                        class="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] transition cursor-pointer">
+                                    Pakai &amp; Edit
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>

@@ -231,6 +231,11 @@ class DatabaseBackupService
             $error = $process->getErrorOutput();
             throw new Exception("mysqldump gagal: " . ($error ?: "File output kosong atau tidak terbentuk."));
         }
+
+        // Bersihkan statement privileged agar backup portabel untuk shared hosting
+        $sanitizedPath = $outputSqlPath . '.sanitized';
+        $this->sanitizeSqlFile($outputSqlPath, $sanitizedPath);
+        File::move($sanitizedPath, $outputSqlPath);
     }
 
     /**
@@ -327,14 +332,80 @@ class DatabaseBackupService
 
         $cmd[] = $database;
 
-        // Eksekusi pipe input dari file SQL
-        $process = new Process($cmd);
-        $process->setInput(fopen($sqlFilePath, 'r'));
-        $process->setTimeout(600); // 10 menit
-        $process->run();
+        $sanitizedPath = tempnam(sys_get_temp_dir(), 'siwaraga_restore_') ?: ($sqlFilePath . '.sanitized');
+        $this->sanitizeSqlFile($sqlFilePath, $sanitizedPath);
 
-        if (!$process->isSuccessful()) {
-            throw new Exception("mysql import gagal: " . $process->getErrorOutput());
+        $inputHandle = fopen($sanitizedPath, 'rb');
+        if (! $inputHandle) {
+            if (File::exists($sanitizedPath)) {
+                File::delete($sanitizedPath);
+            }
+            throw new Exception("Gagal membaca file SQL hasil sanitasi.");
+        }
+
+        try {
+            $process = new Process($cmd);
+            $process->setInput($inputHandle);
+            $process->setTimeout(600); // 10 menit
+            $process->run();
+
+            if (!$process->isSuccessful()) {
+                throw new Exception("mysql import gagal: " . $process->getErrorOutput());
+            }
+        } finally {
+            fclose($inputHandle);
+            if (File::exists($sanitizedPath)) {
+                File::delete($sanitizedPath);
+            }
+        }
+    }
+
+    /**
+     * Bersihkan statement MySQL yang memerlukan hak SUPER / BINLOG ADMIN / SET_USER_ID
+     * (SESSION.SQL_LOG_BIN, GLOBAL.GTID_PURGED, dan DEFINER) agar portabel di shared hosting.
+     */
+    public function sanitizeSqlFile(string $inputSqlPath, string $outputSqlPath): void
+    {
+        $in = fopen($inputSqlPath, 'rb');
+        $out = fopen($outputSqlPath, 'wb');
+        if (! $in || ! $out) {
+            if ($in) {
+                fclose($in);
+            }
+            if ($out) {
+                fclose($out);
+            }
+            throw new Exception("Gagal membuka berkas SQL untuk proses sanitasi.");
+        }
+
+        $skippingMultilineSet = false;
+
+        try {
+            while (($line = fgets($in)) !== false) {
+                if ($skippingMultilineSet) {
+                    if (str_ends_with(rtrim($line), ';')) {
+                        $skippingMultilineSet = false;
+                    }
+                    continue;
+                }
+
+                if (preg_match('/^\s*SET\s+(?:@MYSQLDUMP_TEMP_LOG_BIN\b|@@(?:SESSION\.)?SQL_LOG_BIN\b|@@(?:GLOBAL\.)?GTID_PURGED\b)/i', $line)) {
+                    if (! str_ends_with(rtrim($line), ';')) {
+                        $skippingMultilineSet = true;
+                    }
+                    continue;
+                }
+
+                if (! preg_match('/^\s*INSERT\b/i', $line)) {
+                    $line = preg_replace('/\/\*\!\d+\s+DEFINER\s*=\s*[^*]+\*\//i', '', $line);
+                    $line = preg_replace('/^(\s*CREATE\b.*?)\s+DEFINER\s*=\s*(?:`[^`]+`|\'[^\']+\'|[^\s@]+)@(?:`[^`]+`|\'[^\']+\'|\S+)/i', '$1', $line);
+                }
+
+                fwrite($out, $line);
+            }
+        } finally {
+            fclose($in);
+            fclose($out);
         }
     }
 }

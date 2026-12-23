@@ -658,6 +658,201 @@ class MapelPilihanPenilaianTest extends TestCase
         $this->assertEquals(88.30, $na->data_9m['9M1']['nilai_akhir']);
     }
 
+    public function test_sync_and_complete_xi_mapel_pilihan_adds_four_tps_and_completes_scores_in_75_80_range(): void
+    {
+        $bkrPmn = MapelPilihan::create([
+            'tahun_ajaran_id' => $this->ta->id,
+            'kode' => 'BKR-PMN',
+            'nama' => 'Kelas Bekerja Pemasaran',
+            'tingkats' => ['XI'],
+            'kkm_default' => 75,
+            'jp' => 2,
+            'guru_id' => $this->guru->id,
+            'is_active' => true,
+        ]);
+
+        $bkrPplg = MapelPilihan::create([
+            'tahun_ajaran_id' => $this->ta->id,
+            'kode' => 'BKR-PPLG',
+            'nama' => 'Kelas Bekerja PPLG',
+            'tingkats' => ['XI'],
+            'kkm_default' => 75,
+            'jp' => 2,
+            'guru_id' => $this->guru->id,
+            'is_active' => true,
+        ]);
+
+        $tpPmn1 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 1',
+            'kode_ah' => 'AH 1',
+            'deskripsi_tp' => 'TP 1 Pemasaran lama.',
+            'target_periode' => '9M1',
+            'urutan' => 1,
+        ]);
+        $tpPmn2 = MapelPilihanTp::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_tp' => 'TP 2',
+            'kode_ah' => 'AH 2',
+            'deskripsi_tp' => 'TP 2 Pemasaran lama.',
+            'target_periode' => '9M1',
+            'urutan' => 2,
+        ]);
+
+        foreach ([1 => '9M1', 2 => '9M1', 3 => '9M2', 4 => '9M2'] as $u => $per) {
+            MapelPilihanTp::create([
+                'mapel_pilihan_id' => $bkrPplg->id,
+                'semester_id' => $this->semGanjil->id,
+                'kode_tp' => "TP {$u}",
+                'kode_ah' => "AH {$u}",
+                'deskripsi_tp' => "TP {$u} PPLG.",
+                'target_periode' => $per,
+                'urutan' => $u,
+            ]);
+        }
+
+        MapelPilihanAnggota::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'siswa_id' => $this->siswa1->id,
+            'tahun_ajaran_id' => $this->ta->id,
+            'status' => 'aktif',
+        ]);
+        MapelPilihanAnggota::create([
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'siswa_id' => $this->siswa2->id,
+            'tahun_ajaran_id' => $this->ta->id,
+            'status' => 'aktif',
+        ]);
+
+        $siswaPindah = Siswa::create([
+            'rombel_id' => $this->siswa1->rombel_id,
+            'nisn' => '9998887776',
+            'nis' => '12509999',
+            'nama' => 'Siswa Pindah PPLG',
+            'jenis_kelamin' => 'L',
+            'status' => 'pindah',
+        ]);
+        MapelPilihanAnggota::create([
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'siswa_id' => $siswaPindah->id,
+            'tahun_ajaran_id' => $this->ta->id,
+            'status' => 'aktif',
+        ]);
+
+        // siswa1 di BKR-PMN punya TP1=85 (>=75) dan TP2=60 (<75), tanpa 9M2
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tpPmn1->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 1',
+            'nilai' => 85,
+        ]);
+        NilaiMapelPilihanFormatif::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tpPmn2->id,
+            'semester_id' => $this->semGanjil->id,
+            'kode_ah' => 'AH 2',
+            'nilai' => 60,
+        ]);
+        NilaiMapelPilihanHarian::create([
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'target_periode' => '9M1',
+            'nilai' => 85,
+        ]);
+        NilaiMapelPilihanSumatif::create([
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'siswa_id' => $this->siswa1->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 84,
+            'sas' => null,
+        ]);
+
+        // siswa2 di BKR-PPLG punya nilai di bawah KKM (<75) pada TP4, NH 9M2, SAS
+        $pplgTps = MapelPilihanTp::where('mapel_pilihan_id', $bkrPplg->id)->orderBy('urutan')->get()->keyBy('urutan');
+        foreach ([1 => 80, 2 => 75, 3 => 70, 4 => 50] as $u => $val) {
+            NilaiMapelPilihanFormatif::create([
+                'mapel_pilihan_id' => $bkrPplg->id,
+                'siswa_id' => $this->siswa2->id,
+                'mapel_pilihan_tp_id' => $pplgTps[$u]->id,
+                'semester_id' => $this->semGanjil->id,
+                'kode_ah' => "AH {$u}",
+                'nilai' => $val,
+            ]);
+        }
+        NilaiMapelPilihanHarian::create([
+            'siswa_id' => $this->siswa2->id,
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'target_periode' => '9M1',
+            'nilai' => 80,
+        ]);
+        NilaiMapelPilihanHarian::create([
+            'siswa_id' => $this->siswa2->id,
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'target_periode' => '9M2',
+            'nilai' => 60,
+        ]);
+        NilaiMapelPilihanSumatif::create([
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'siswa_id' => $this->siswa2->id,
+            'semester_id' => $this->semGanjil->id,
+            'sts_1' => 80,
+            'sas' => 60,
+        ]);
+
+        $svc = app(MapelPilihanScoreService::class);
+        $firstRun = $svc->syncAndCompleteSemester1($this->semGanjil, ['BKR-PMN', 'BKR-PPLG']);
+
+        $this->assertEquals(2, $firstRun['BKR-PMN']['tp_added']);
+        $this->assertEquals(1, $firstRun['BKR-PMN']['students_updated']);
+        $this->assertEquals(0, $firstRun['BKR-PPLG']['tp_added']);
+        $this->assertEquals(1, $firstRun['BKR-PPLG']['students_updated']);
+
+        $pmnTps = MapelPilihanTp::where('mapel_pilihan_id', $bkrPmn->id)->orderBy('urutan')->get();
+        $this->assertCount(4, $pmnTps);
+        $this->assertEquals('TP 1 Pemasaran lama.', $pmnTps[0]->deskripsi_tp);
+        $this->assertEquals('TP 2 Pemasaran lama.', $pmnTps[1]->deskripsi_tp);
+
+        // TP1=85 tetap utuh, TP2 (<75) terangkat ke 75..76
+        $this->assertDatabaseHas('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $bkrPmn->id,
+            'siswa_id' => $this->siswa1->id,
+            'mapel_pilihan_tp_id' => $tpPmn1->id,
+            'nilai' => 85,
+        ]);
+
+        $naPmn = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $bkrPmn->id)
+            ->where('siswa_id', $this->siswa1->id)
+            ->first();
+        $naPplg = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $bkrPplg->id)
+            ->where('siswa_id', $this->siswa2->id)
+            ->first();
+
+        $this->assertEquals('kompeten', $naPmn->status);
+        $this->assertGreaterThanOrEqual(75.0, (float) $naPmn->nilai_akhir);
+        $this->assertLessThanOrEqual(80.0, (float) $naPmn->nilai_akhir);
+
+        $this->assertEquals('kompeten', $naPplg->status);
+        $this->assertGreaterThanOrEqual(75.0, (float) $naPplg->nilai_akhir);
+        $this->assertLessThanOrEqual(80.0, (float) $naPplg->nilai_akhir);
+
+        // Siswa pindah tidak dibuatkan nilai formatif/sumatif
+        $this->assertDatabaseMissing('nilai_mapil_formatifs', [
+            'mapel_pilihan_id' => $bkrPplg->id,
+            'siswa_id' => $siswaPindah->id,
+        ]);
+
+        // Eksekusi ulang idempoten
+        $secondRun = $svc->syncAndCompleteSemester1($this->semGanjil, ['BKR-PMN', 'BKR-PPLG']);
+        $this->assertEquals(0, $secondRun['BKR-PMN']['tp_added']);
+        $this->assertEquals(0, $secondRun['BKR-PMN']['students_updated']);
+        $this->assertEquals(0, $secondRun['BKR-PPLG']['students_updated']);
+    }
+
     private function createTemporaryExcelFile(array $headers, array $rows): string
     {
         $spreadsheet = new Spreadsheet();

@@ -613,7 +613,11 @@ class RaporSubmodulTest extends TestCase
             }
         }
 
-        // 4. Verifikasi endpoint HTTP single & massal
+        // 4. Verifikasi endpoint HTTP single & massal (serta TTD Kepala Sekolah tersemat)
+        $htmlView = view('rapor::pdf.pemerintah-nilai', ['studentsData' => $bulkData])->render();
+        $this->assertStringContainsString('Tanda Tangan Kepala Sekolah', $htmlView);
+        $this->assertStringContainsString('data:image/png;base64,', $htmlView);
+
         $this->actingAs($this->admin);
         $resSingle = $this->get(route('rapor.cetak.pemerintah', [
             'siswa_id' => $siswa1->id,
@@ -621,6 +625,7 @@ class RaporSubmodulTest extends TestCase
         ]));
         $resSingle->assertOk();
         $this->assertEquals('application/pdf', $resSingle->headers->get('Content-Type'));
+        $this->assertStringContainsString('/Subtype /Image', $resSingle->getContent());
 
         $resBulk = $this->get(route('rapor.cetak-massal.pemerintah', [
             'scope' => 'rombel',

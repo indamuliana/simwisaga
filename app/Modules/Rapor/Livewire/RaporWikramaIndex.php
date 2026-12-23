@@ -245,10 +245,20 @@ class RaporWikramaIndex extends Component
         $records = $service->getWikramaAcademicRecords($siswa, $semester, $periodMeta['period_key']);
         $grouped = $service->groupAcademicRecords($records);
         $periode = $this->selectedPeriodeId ? PeriodeRapor::find($this->selectedPeriodeId) : null;
-        $catatan = $service->getCatatanForSiswa($siswa->id, $semester->id, $this->selectedPeriodeId);
+        $savedCatatan = $service->getCatatanForSiswa($siswa->id, $semester->id, $this->selectedPeriodeId);
         $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, $periode);
         $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $periodMeta['period_key'] ?? null);
         $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, $this->selectedPeriodeId);
+        $catatan = app(\App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService::class)->resolveCatatan(
+            $savedCatatan,
+            $siswa,
+            $records,
+            $rekapAbsen,
+            $ekskuls,
+            $prestasis,
+            $semester,
+            $periode,
+        );
 
         $incompleteCount = $records->where('status', 'belum_lengkap')->count();
         $belowKkmCount = $records->where('status', 'belum_kompeten')->count();
@@ -261,6 +271,7 @@ class RaporWikramaIndex extends Component
             'periodMeta' => $periodMeta,
             'groupedAcademic' => $grouped,
             'catatan' => $catatan,
+            'catatan_is_auto' => trim($savedCatatan) === '',
             'prestasis' => $prestasis,
             'rekapAbsen' => $rekapAbsen,
             'ekskuls' => $ekskuls,

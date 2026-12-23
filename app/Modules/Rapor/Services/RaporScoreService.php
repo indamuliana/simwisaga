@@ -157,7 +157,7 @@ class RaporScoreService
             $this->cohortCache['nilai_sumatif'][$sId] = $nsGrouped->get($sId, collect())->keyBy('penugasan_mengajar_id');
         }
 
-        // 9. Preload Seni Budaya Anggota
+        // 9. Preload Seni Budaya Anggota & TP Semester
         $sbGrouped = SeniBudayaAnggota::with('seniBudaya')
             ->whereIn('siswa_id', $siswaIds)
             ->where('semester_id', $semester->id)
@@ -167,6 +167,11 @@ class RaporScoreService
         foreach ($siswaIds as $sId) {
             $this->cohortCache['seni_budaya'][$sId] = $sbGrouped->get($sId, collect())->first();
         }
+        $this->cohortCache['seni_budaya_tps'][$semester->id] = SeniBudayaTp::where('semester_id', $semester->id)
+            ->where('is_active', true)
+            ->orderBy('urutan')
+            ->get()
+            ->groupBy('seni_budaya_id');
 
         // 10. Preload Penugasan Mengajar beserta TP untuk seluruh rombel cohort
         $rombelIds = $siswas->pluck('rombel_id')->filter()->unique()->values()->all();
@@ -928,7 +933,7 @@ class RaporScoreService
             ]);
         }
 
-        // Integrasi Seni Budaya (khusus bila termasuk Struktur Kurikulum siswa — Kelas X saja)
+        // Integrasi Seni Budaya (bila termasuk Struktur Kurikulum siswa)
         if ($allowSeniOnPemerintah) {
             $sbAnggota = $this->cohortCache['seni_budaya'][$siswa->id] ?? SeniBudayaAnggota::with('seniBudaya')
                 ->where('siswa_id', $siswa->id)
@@ -943,9 +948,12 @@ class RaporScoreService
                 $sbKkm = (float) ($sbAnggota->seniBudaya?->kkm ?? 75);
                 $sbScore = null;
 
-                if ($sbAnggota->nilai_akhir_sts_1 !== null && $sbAnggota->nilai_akhir_sas !== null) {
-                    $sbScore = (float) round((((float) $sbAnggota->nilai_akhir_sts_1) + ((float) $sbAnggota->nilai_akhir_sas)) / 2, 0);
-                } elseif ($sbAnggota->nilai_akhir !== null) {
+                $b1Val = $isGenap ? $sbAnggota->nilai_akhir_sts_2 : $sbAnggota->nilai_akhir_sts_1;
+                $b2Val = $isGenap ? $sbAnggota->nilai_akhir_sat : $sbAnggota->nilai_akhir_sas;
+
+                if ($b1Val !== null && $b2Val !== null) {
+                    $sbScore = (float) round((((float) $b1Val) + ((float) $b2Val)) / 2, 0);
+                } elseif ($b1Val === null && $b2Val === null && $sbAnggota->nilai_akhir !== null) {
                     $sbScore = (float) $sbAnggota->nilai_akhir;
                 }
 
@@ -956,16 +964,46 @@ class RaporScoreService
                 $sbDescRendah = '';
                 $sbDescManual = $sbDesc['deskripsi_manual'] ?? $sbAnggota->deskripsi_manual;
 
-                if ($sbScore !== null) {
-                    $sbDescTinggi = (string) ($sbDesc['deskripsi_tertinggi'] ?? $sbAnggota->deskripsi_tertinggi ?? '');
-                    $sbDescRendah = (string) ($sbDesc['deskripsi_terendah'] ?? $sbAnggota->deskripsi_terendah ?? '');
-                    if ($sbDescTinggi === '' && $sbDescRendah === '') {
-                        $sbTp = SeniBudayaTp::where('seni_budaya_id', $sbAnggota->seni_budaya_id)
+                if ($sbScore !== null && empty($sbDescManual)) {
+                    $allCabangTps = $this->cohortCache['seni_budaya_tps'][$semester->id][$sbAnggota->seni_budaya_id]
+                        ?? SeniBudayaTp::where('seni_budaya_id', $sbAnggota->seni_budaya_id)
                             ->where('semester_id', $semester->id)
                             ->where('is_active', true)
-                            ->orderByRaw("CASE WHEN target_asesmen = ? THEN 0 ELSE 1 END", [$semKey])
                             ->orderBy('urutan')
-                            ->first();
+                            ->get();
+
+                    $t1Key = $isGenap ? 'STS 2' : 'STS 1';
+                    $t2Key = $isGenap ? 'SAT' : 'SAS';
+                    $tpB1 = $allCabangTps->first(fn ($t) => strtoupper(trim((string) $t->target_asesmen)) === $t1Key);
+                    $tpB2 = $allCabangTps->first(fn ($t) => strtoupper(trim((string) $t->target_asesmen)) === $t2Key);
+
+                    if ($b1Val !== null && $b2Val !== null && ($tpB1 || $tpB2)) {
+                        $sbTpScores = [];
+                        $sbTpsForCalc = collect();
+                        if ($tpB1) {
+                            $c1 = clone $tpB1;
+                            $c1->target_periode = $b1Key;
+                            $sbTpScores[$c1->id] = (float) $b1Val;
+                            $sbTpsForCalc->push($c1);
+                        }
+                        if ($tpB2) {
+                            $c2 = clone $tpB2;
+                            $c2->target_periode = $b2Key;
+                            $sbTpScores[$c2->id] = (float) $b2Val;
+                            $sbTpsForCalc->push($c2);
+                        }
+                        $narr = $calc->generatePemerintahSemesterNarration($sbTpScores, $sbTpsForCalc, $sbKkm);
+                        $sbDescTinggi = $narr['deskripsi_tertinggi'];
+                        $sbDescRendah = $narr['deskripsi_terendah'];
+                    }
+
+                    if ($sbDescTinggi === '' && $sbDescRendah === '') {
+                        $sbDescTinggi = (string) ($sbDesc['deskripsi_tertinggi'] ?? $sbAnggota->deskripsi_tertinggi ?? '');
+                        $sbDescRendah = (string) ($sbDesc['deskripsi_terendah'] ?? $sbAnggota->deskripsi_terendah ?? '');
+                    }
+
+                    if ($sbDescTinggi === '' && $sbDescRendah === '') {
+                        $sbTp = $tpB2 ?: $allCabangTps->first();
                         if ($sbTp && trim((string) $sbTp->deskripsi) !== '') {
                             $cleanTp = lcfirst(rtrim(preg_replace('/^(Peserta didik mampu|Siswa mampu|Murid mampu|Murid dapat|Anak-anak mampu|Mampu|Dapat)\s+/i', '', trim((string) $sbTp->deskripsi)), '.'));
                             $sbDescTinggi = ($sbScore >= 90 ? 'Menunjukkan penguasaan yang sangat baik dalam ' : ($sbScore >= 80 ? 'Menunjukkan penguasaan yang baik dalam ' : ($sbScore >= $sbKkm ? 'Cukup menguasai dalam ' : 'Perlu bimbingan dalam '))) . $cleanTp . '.';

@@ -506,10 +506,15 @@
 
                             <!-- Catatan Pembimbing Rayon & Prestasi -->
                             <div class="p-4 rounded-xl border border-border bg-surface-hover/20 space-y-3">
-                                <h4 class="font-bold text-xs uppercase tracking-wider text-text-secondary mb-2">
-                                    ✍️ Catatan Pembimbing Rayon
+                                <h4 class="font-bold text-xs uppercase tracking-wider text-text-secondary mb-2 flex items-center gap-2">
+                                    <span>✍️ Catatan Pembimbing Rayon</span>
+                                    @if(!empty($previewData['catatan_is_auto']))
+                                        <span class="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold normal-case tracking-normal">
+                                            Otomatis
+                                        </span>
+                                    @endif
                                 </h4>
-                                <p class="text-xs text-text-main leading-relaxed italic bg-surface p-2.5 rounded-lg border border-border">
+                                <p class="text-xs text-text-main leading-relaxed italic bg-surface p-2.5 rounded-lg border border-border whitespace-pre-line">
                                     {{ $previewData['catatan'] ?: 'Belum ada catatan khusus untuk periode ini.' }}
                                 </p>
 

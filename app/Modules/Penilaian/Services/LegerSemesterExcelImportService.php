@@ -6,6 +6,7 @@ use App\Modules\Akademik\Models\Mapel;
 use App\Modules\Akademik\Models\MapelPilihan;
 use App\Modules\Akademik\Models\MapelPilihanAnggota;
 use App\Modules\Akademik\Models\Semester;
+use App\Modules\Ekstrakurikuler\Models\Ekstrakurikuler;
 use App\Modules\Ekstrakurikuler\Models\EkstrakurikulerAnggota;
 use App\Modules\Ekstrakurikuler\Services\EkstrakurikulerService;
 use App\Modules\Ekstrakurikuler\Services\UpdSenbudMasterImportService;
@@ -23,8 +24,11 @@ use App\Modules\Penilaian\Models\NilaiMapelPilihanSumatif;
 use App\Modules\Penilaian\Models\NilaiSumatif;
 use App\Modules\Penilaian\Models\PengaturanPenilaian;
 use App\Modules\Penilaian\Models\TujuanPembelajaran;
+use App\Modules\SeniBudaya\Models\SeniBudaya;
 use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\SeniBudaya\Models\SeniBudayaTp;
+use App\Modules\SeniBudaya\Services\SeniBudayaService;
+use App\Modules\SeniBudaya\Services\SeniBudayaTpBankService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use ZipArchive;
@@ -47,11 +51,18 @@ class LegerSemesterExcelImportService
 
     /**
      * Jalankan parsing + audit (dry-run) dan opsional commit ke database.
+     * Mendukung workbook .xlsx lengkap maupun sheet tunggal .csv (perlu $csvTingkat = 'X' atau 'XI').
+     * $only: null|'all' untuk seluruh blok, atau 'senbud' untuk sinkronisasi Seni Budaya saja.
      */
-    public function import(string $filePath, Semester $semester, bool $commit = false): array
+    public function import(string $filePath, Semester $semester, bool $commit = false, ?string $csvTingkat = null, ?string $only = null, bool $skipMapil = false, bool $syncUpdAll = false): array
     {
         if (! is_file($filePath)) {
-            throw new \InvalidArgumentException("File Excel tidak ditemukan: {$filePath}");
+            throw new \InvalidArgumentException("File leger tidak ditemukan: {$filePath}");
+        }
+
+        $onlyMode = strtolower(trim((string) ($only ?: 'all')));
+        if (! in_array($onlyMode, ['all', 'senbud'], true)) {
+            throw new \InvalidArgumentException("Mode --only tidak dikenal: {$onlyMode} (gunakan 'all' atau 'senbud').");
         }
 
         $this->anomalies = [];
@@ -71,6 +82,7 @@ class LegerSemesterExcelImportService
             'mapil_sumatif_saved' => 0,
             'mapil_akhir_saved' => 0,
             'senbud_updated' => 0,
+            'ekskul_enrolled' => 0,
             'ekskul_sas_updated' => 0,
             'placeholder_sas_skipped' => [],
             'formula_errors_count' => 0,
@@ -78,43 +90,54 @@ class LegerSemesterExcelImportService
             'subject_summary' => [],
         ];
 
-        $zip = new ZipArchive();
-        if ($zip->open($filePath) !== true) {
-            throw new \RuntimeException("Gagal membuka arsip XLSX: {$filePath}");
-        }
-
-        try {
-            $this->loadWorkbookMetadata($zip);
-            $this->loadSharedStrings($zip);
-
-            $tps9m1 = [
-                'X' => $this->parseRaporSheetTps($zip, 'Rapor X', 'X'),
-                'XI' => $this->parseRaporSheetTps($zip, 'Rapor XI', 'XI'),
-            ];
-            $tps9m2 = [
-                'X' => $this->parseDeskripsiSheetTps($zip, 'DESKRIPSI X', 'X'),
-                'XI' => $this->parseDeskripsiSheetTps($zip, 'DESKRIPSI XI', 'XI'),
-            ];
-
-            $sheetsToProcess = [
-                'X' => 'Kelas X',
-                'XI' => 'Kelas XI',
-            ];
-
-            $parsedSheets = [];
-            foreach ($sheetsToProcess as $tingkat => $sheetName) {
-                if (! isset($this->sheetPaths[$sheetName])) {
-                    $this->anomalies[] = "Sheet '{$sheetName}' tidak ditemukan di file Excel.";
-                    continue;
-                }
-                $parsedSheets[$tingkat] = $this->parseKelasSheet($zip, $sheetName, $tingkat);
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        if ($ext === 'csv') {
+            $tingkat = strtoupper(trim((string) $csvTingkat));
+            if (! in_array($tingkat, ['X', 'XI'], true)) {
+                throw new \InvalidArgumentException('Parameter tingkat (X atau XI) wajib diisi untuk impor file CSV.');
             }
-        } finally {
-            $zip->close();
+            $tps9m1 = [$tingkat => []];
+            $tps9m2 = [$tingkat => []];
+            $parsedSheets = [$tingkat => $this->parseKelasCsv($filePath)];
+        } else {
+            $zip = new ZipArchive();
+            if ($zip->open($filePath) !== true) {
+                throw new \RuntimeException("Gagal membuka arsip XLSX: {$filePath}");
+            }
+
+            try {
+                $this->loadWorkbookMetadata($zip);
+                $this->loadSharedStrings($zip);
+
+                $tps9m1 = [
+                    'X' => $this->parseRaporSheetTps($zip, 'Rapor X', 'X'),
+                    'XI' => $this->parseRaporSheetTps($zip, 'Rapor XI', 'XI'),
+                ];
+                $tps9m2 = [
+                    'X' => $this->parseDeskripsiSheetTps($zip, 'DESKRIPSI X', 'X'),
+                    'XI' => $this->parseDeskripsiSheetTps($zip, 'DESKRIPSI XI', 'XI'),
+                ];
+
+                $sheetsToProcess = [
+                    'X' => 'Kelas X',
+                    'XI' => 'Kelas XI',
+                ];
+
+                $parsedSheets = [];
+                foreach ($sheetsToProcess as $tingkat => $sheetName) {
+                    if (! isset($this->sheetPaths[$sheetName])) {
+                        $this->anomalies[] = "Sheet '{$sheetName}' tidak ditemukan di file Excel.";
+                        continue;
+                    }
+                    $parsedSheets[$tingkat] = $this->parseKelasSheet($zip, $sheetName, $tingkat);
+                }
+            } finally {
+                $zip->close();
+            }
         }
 
         // Jalankan pencocokan siswa & kalkulasi / penyimpanan
-        $process = function () use ($parsedSheets, $tps9m1, $tps9m2, $semester, $commit): void {
+        $process = function () use ($parsedSheets, $tps9m1, $tps9m2, $semester, $commit, $onlyMode, $skipMapil, $syncUpdAll): void {
             $settings = PengaturanPenilaian::getActive();
 
             $allStudents = Siswa::with('rombel.jurusan')->get();
@@ -196,6 +219,10 @@ class LegerSemesterExcelImportService
                             continue;
                         }
 
+                        if ($onlyMode === 'senbud' && $resolved['type'] !== 'senbud') {
+                            continue;
+                        }
+
                         $rawVals = $sRow['blocks'][$block['id']] ?? null;
                         if (! $rawVals) {
                             continue;
@@ -240,10 +267,12 @@ class LegerSemesterExcelImportService
                         } elseif ($resolved['type'] === 'senbud') {
                             $senbudRows[$siswa->id] = [
                                 'siswa' => $siswa,
+                                'tingkat' => $tingkat,
+                                'cabang_nama' => $sRow['senbud_nama'] ?? '',
                                 'sts' => $stsData,
                                 'sas' => $sasData,
                             ];
-                        } elseif ($resolved['type'] === 'mapil_kka') {
+                        } elseif ($resolved['type'] === 'mapil_kka' && ! $skipMapil) {
                             $kka = $mapilsByKode->get('KKA');
                             if ($kka) {
                                 $mapilBuckets[$kka->id]['mapil'] = $kka;
@@ -254,7 +283,7 @@ class LegerSemesterExcelImportService
                                     'sas' => $sasData,
                                 ];
                             }
-                        } elseif ($resolved['type'] === 'mapil_xi') {
+                        } elseif ($resolved['type'] === 'mapil_xi' && ! $skipMapil) {
                             $anggotas = $mapilAnggotaBySiswa->get($siswa->id, collect());
                             foreach ($anggotas as $ang) {
                                 $mp = $ang->mapelPilihan;
@@ -272,14 +301,20 @@ class LegerSemesterExcelImportService
                         }
                     }
 
-                    // Ekstrakurikuler SAS (hanya jika terisi)
-                    foreach ($sRow['upd_sas'] as $updSlot) {
-                        if ($updSlot['nama'] !== '' && $updSlot['sas'] !== '') {
-                            $ekskulSasRows[] = [
-                                'siswa_id' => $siswa->id,
-                                'upd_nama' => $updSlot['nama'],
-                                'sas_raw' => $updSlot['sas'],
-                            ];
+                    if ($onlyMode === 'all') {
+                        foreach ($sRow['upd_sas'] as $updSlot) {
+                            if ($updSlot['nama'] === '') {
+                                continue;
+                            }
+                            if ($syncUpdAll || $updSlot['sas'] !== '') {
+                                $ekskulSasRows[] = [
+                                    'siswa_id' => $siswa->id,
+                                    'siswa_nama' => $siswa->nama,
+                                    'upd_nama' => $updSlot['nama'],
+                                    'sts_raw' => $updSlot['sts'] ?? '',
+                                    'sas_raw' => $updSlot['sas'] ?? '',
+                                ];
+                            }
                         }
                     }
                 }
@@ -312,19 +347,32 @@ class LegerSemesterExcelImportService
                     }
                 }
 
-                $countTp1 = max(count($desc9m1), $maxFmt1);
-                $countTp2 = max(count($desc9m2), $maxFmt2);
+                $existingTps = TujuanPembelajaran::where('penugasan_mengajar_id', $pm->id)
+                    ->orderBy('urutan')
+                    ->get();
+                $existing9m1 = $existingTps->where('target_periode', '9M1')->values();
+                $existing9m2 = $existingTps->where('target_periode', '9M2')->values();
+
+                $countTp1 = max(count($desc9m1), $maxFmt1, $existing9m1->count());
+                $countTp2 = max(count($desc9m2), $maxFmt2, $existing9m2->count());
 
                 $tpModels1 = collect();
                 $tpModels2 = collect();
                 $allTpModels = collect();
 
+                $nextOrder1 = 1;
                 for ($i = 0; $i < $countTp1; $i++) {
+                    $existingTp = $existing9m1->get($i);
                     $text = $desc9m1[$i] ?? null;
-                    $isSynth = ($text === null || $text === '');
-                    $tpText = $isSynth ? self::PLACEHOLDER_TP_DESC : $text;
-                    $alokasiAh = $i === 0 ? 'AH 1' : 'AH 2';
-                    $tpNo = $i + 1;
+                    $hasSource = ($text !== null && $text !== '');
+                    $existingDesc = trim((string) ($existingTp?->deskripsi ?? ''));
+                    $hasExisting = $existingDesc !== '' && stripos($existingDesc, '[Menunggu deskripsi') !== 0;
+
+                    $isSynth = ! $hasSource && ! $hasExisting;
+                    $tpText = $hasSource ? $text : ($hasExisting ? $existingDesc : self::PLACEHOLDER_TP_DESC);
+                    $alokasiAh = $existingTp?->alokasi_ah ?: ($i === 0 ? 'AH 1' : 'AH 2');
+                    $tpNo = $existingTp?->urutan ?? $nextOrder1;
+                    $nextOrder1 = max($nextOrder1 + 1, $tpNo + 1);
                     $this->stats['tps_upserted']++;
                     if ($isSynth) {
                         $this->stats['tps_synthetic_created']++;
@@ -338,32 +386,42 @@ class LegerSemesterExcelImportService
                                 'urutan' => $tpNo,
                             ],
                             [
-                                'kode' => "TP {$tpNo}",
+                                'kode' => $existingTp?->kode ?: "TP {$tpNo}",
                                 'deskripsi' => $tpText,
                                 'alokasi_ah' => $alokasiAh,
                                 'is_active' => true,
                             ]
                         );
                     } else {
-                        $tpModel = new TujuanPembelajaran([
+                        $tpModel = $existingTp ? clone $existingTp : new TujuanPembelajaran([
                             'kode' => "TP {$tpNo}",
                             'deskripsi' => $tpText,
                             'target_periode' => '9M1',
                             'alokasi_ah' => $alokasiAh,
                             'urutan' => $tpNo,
                         ]);
-                        $tpModel->id = 100000 + $tpNo;
+                        $tpModel->deskripsi = $tpText;
+                        if (! $tpModel->id) {
+                            $tpModel->id = 100000 + $tpNo;
+                        }
                     }
                     $tpModels1->push($tpModel);
                     $allTpModels->push($tpModel);
                 }
 
+                $nextOrder2 = max($countTp1, (int) ($existing9m1->max('urutan') ?? 0)) + 1;
                 for ($i = 0; $i < $countTp2; $i++) {
+                    $existingTp = $existing9m2->get($i);
                     $text = $desc9m2[$i] ?? null;
-                    $isSynth = ($text === null || $text === '');
-                    $tpText = $isSynth ? self::PLACEHOLDER_TP_DESC : $text;
-                    $alokasiAh = $i === 0 ? 'AH 3' : 'AH 4';
-                    $tpNo = $countTp1 + $i + 1;
+                    $hasSource = ($text !== null && $text !== '');
+                    $existingDesc = trim((string) ($existingTp?->deskripsi ?? ''));
+                    $hasExisting = $existingDesc !== '' && stripos($existingDesc, '[Menunggu deskripsi') !== 0;
+
+                    $isSynth = ! $hasSource && ! $hasExisting;
+                    $tpText = $hasSource ? $text : ($hasExisting ? $existingDesc : self::PLACEHOLDER_TP_DESC);
+                    $alokasiAh = $existingTp?->alokasi_ah ?: ($i === 0 ? 'AH 3' : 'AH 4');
+                    $tpNo = $existingTp?->urutan ?? $nextOrder2;
+                    $nextOrder2 = max($nextOrder2 + 1, $tpNo + 1);
                     $this->stats['tps_upserted']++;
                     if ($isSynth) {
                         $this->stats['tps_synthetic_created']++;
@@ -377,21 +435,24 @@ class LegerSemesterExcelImportService
                                 'urutan' => $tpNo,
                             ],
                             [
-                                'kode' => "TP {$tpNo}",
+                                'kode' => $existingTp?->kode ?: "TP {$tpNo}",
                                 'deskripsi' => $tpText,
                                 'alokasi_ah' => $alokasiAh,
                                 'is_active' => true,
                             ]
                         );
                     } else {
-                        $tpModel = new TujuanPembelajaran([
+                        $tpModel = $existingTp ? clone $existingTp : new TujuanPembelajaran([
                             'kode' => "TP {$tpNo}",
                             'deskripsi' => $tpText,
                             'target_periode' => '9M2',
                             'alokasi_ah' => $alokasiAh,
                             'urutan' => $tpNo,
                         ]);
-                        $tpModel->id = 200000 + $tpNo;
+                        $tpModel->deskripsi = $tpText;
+                        if (! $tpModel->id) {
+                            $tpModel->id = 200000 + $tpNo;
+                        }
                     }
                     $tpModels2->push($tpModel);
                     $allTpModels->push($tpModel);
@@ -541,8 +602,8 @@ class LegerSemesterExcelImportService
                         'sts_filled' => 0,
                         'sas_filled' => 0,
                         'na_sem_computed' => 0,
-                        'tp_9m1' => count($desc9m1),
-                        'tp_9m2' => count($desc9m2),
+                        'tp_9m1' => $tpModels1->count(),
+                        'tp_9m2' => $tpModels2->count(),
                     ];
                 }
                 $this->stats['subject_summary'][$sumKey]['students'] += count($bucket['students']);
@@ -575,37 +636,66 @@ class LegerSemesterExcelImportService
                         $maxFmt1 = max($maxFmt1, $this->highestFilledIndex($sd['sts']['formatifs']));
                         $maxFmt2 = max($maxFmt2, $this->highestFilledIndex($sd['sas']['formatifs']));
                     }
-                    $countTp1 = max(count($desc9m1), $maxFmt1);
-                    $countTp2 = max(count($desc9m2), $maxFmt2);
+                    $existingMapilTps = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
+                        ->where('semester_id', $semester->id)
+                        ->orderBy('urutan')
+                        ->get();
+                    $exB1 = $existingMapilTps->where('target_periode', '9M1')->values();
+                    $exB2 = $existingMapilTps->where('target_periode', '9M2')->values();
+
+                    $countTp1 = max(count($desc9m1), $maxFmt1, $exB1->count());
+                    $countTp2 = max(count($desc9m2), $maxFmt2, $exB2->count());
                     $tpsB1 = collect();
                     $tpsB2 = collect();
                     $allTps = collect();
+
+                    $nextMp1 = 1;
                     for ($i = 0; $i < $countTp1; $i++) {
-                        $text = $desc9m1[$i] ?? self::PLACEHOLDER_TP_DESC;
-                        $tpNo = $i + 1;
+                        $ex = $exB1->get($i);
+                        $src = $desc9m1[$i] ?? null;
+                        $exDesc = trim((string) ($ex?->deskripsi_tp ?? ''));
+                        $hasEx = $exDesc !== '' && stripos($exDesc, '[Menunggu deskripsi') !== 0;
+                        $text = ($src !== null && $src !== '') ? $src : ($hasEx ? $exDesc : self::PLACEHOLDER_TP_DESC);
+                        $tpNo = $ex?->urutan ?? $nextMp1;
+                        $nextMp1 = max($nextMp1 + 1, $tpNo + 1);
+
                         if ($commit) {
                             $m = MapelPilihanTp::updateOrCreate(
                                 ['mapel_pilihan_id' => $mapil->id, 'semester_id' => $semester->id, 'target_periode' => '9M1', 'urutan' => $tpNo],
-                                ['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 1' : 'AH 2', 'deskripsi_tp' => $text]
+                                ['kode_tp' => $ex?->kode_tp ?: "TP {$tpNo}", 'kode_ah' => $ex?->kode_ah ?: ($i === 0 ? 'AH 1' : 'AH 2'), 'deskripsi_tp' => $text]
                             );
                         } else {
-                            $m = new MapelPilihanTp(['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 1' : 'AH 2', 'deskripsi_tp' => $text, 'target_periode' => '9M1', 'urutan' => $tpNo]);
-                            $m->id = 300000 + $tpNo;
+                            $m = $ex ? clone $ex : new MapelPilihanTp(['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 1' : 'AH 2', 'deskripsi_tp' => $text, 'target_periode' => '9M1', 'urutan' => $tpNo]);
+                            $m->deskripsi_tp = $text;
+                            if (! $m->id) {
+                                $m->id = 300000 + $tpNo;
+                            }
                         }
                         $tpsB1->push($m);
                         $allTps->push($m);
                     }
+
+                    $nextMp2 = max($countTp1, (int) ($exB1->max('urutan') ?? 0)) + 1;
                     for ($i = 0; $i < $countTp2; $i++) {
-                        $text = $desc9m2[$i] ?? self::PLACEHOLDER_TP_DESC;
-                        $tpNo = $countTp1 + $i + 1;
+                        $ex = $exB2->get($i);
+                        $src = $desc9m2[$i] ?? null;
+                        $exDesc = trim((string) ($ex?->deskripsi_tp ?? ''));
+                        $hasEx = $exDesc !== '' && stripos($exDesc, '[Menunggu deskripsi') !== 0;
+                        $text = ($src !== null && $src !== '') ? $src : ($hasEx ? $exDesc : self::PLACEHOLDER_TP_DESC);
+                        $tpNo = $ex?->urutan ?? $nextMp2;
+                        $nextMp2 = max($nextMp2 + 1, $tpNo + 1);
+
                         if ($commit) {
                             $m = MapelPilihanTp::updateOrCreate(
                                 ['mapel_pilihan_id' => $mapil->id, 'semester_id' => $semester->id, 'target_periode' => '9M2', 'urutan' => $tpNo],
-                                ['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 3' : 'AH 4', 'deskripsi_tp' => $text]
+                                ['kode_tp' => $ex?->kode_tp ?: "TP {$tpNo}", 'kode_ah' => $ex?->kode_ah ?: ($i === 0 ? 'AH 3' : 'AH 4'), 'deskripsi_tp' => $text]
                             );
                         } else {
-                            $m = new MapelPilihanTp(['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 3' : 'AH 4', 'deskripsi_tp' => $text, 'target_periode' => '9M2', 'urutan' => $tpNo]);
-                            $m->id = 400000 + $tpNo;
+                            $m = $ex ? clone $ex : new MapelPilihanTp(['kode_tp' => "TP {$tpNo}", 'kode_ah' => $i === 0 ? 'AH 3' : 'AH 4', 'deskripsi_tp' => $text, 'target_periode' => '9M2', 'urutan' => $tpNo]);
+                            $m->deskripsi_tp = $text;
+                            if (! $m->id) {
+                                $m->id = 400000 + $tpNo;
+                            }
                         }
                         $tpsB2->push($m);
                         $allTps->push($m);
@@ -720,53 +810,159 @@ class LegerSemesterExcelImportService
                 ];
             }
 
-            // 3. Proses Seni Budaya (Kelas X saja)
-            $sbStsFill = 0;
-            $sbSasFill = 0;
-            $sbNaComp = 0;
-            foreach ($senbudRows as $siswaId => $sd) {
-                $anggota = $senbudBySiswa->get($siswaId);
-                if (! $anggota) {
-                    continue;
+            // 3. Proses Seni Budaya (Kelas X & XI — langsung nilai STS & SAS sesuai bobot 0% presensi / 100% asesmen)
+            $allCabangs = SeniBudaya::all();
+            $sbBank = SeniBudayaTpBankService::bank();
+            $resolveCabang = function (string $name) use ($allCabangs, $sbBank): ?SeniBudaya {
+                $clean = strtolower(trim($name));
+                if ($clean === '') {
+                    return null;
                 }
-                $fmt1 = array_values(array_filter($sd['sts']['formatifs'], fn ($v) => $v !== null));
-                $ah1 = array_values(array_filter($sd['sts']['ahs'], fn ($v) => $v !== null));
-                $stsVal = $sd['sts']['exam'];
-                $naSts = null;
-                if (! empty($fmt1) && ! empty($ah1) && $stsVal !== null) {
-                    $naSts = round((array_sum($fmt1) / count($fmt1)) * 0.4 + (array_sum($ah1) / count($ah1)) * 0.3 + $stsVal * 0.3, 2);
-                    $sbStsFill++;
+                foreach ($allCabangs as $c) {
+                    if (strtolower(trim((string) $c->nama)) === $clean || strtolower(trim((string) $c->kode)) === $clean) {
+                        return $c;
+                    }
                 }
+                foreach ($sbBank as $canonCode => $entry) {
+                    if (in_array($clean, $entry['aliases'] ?? [], true)) {
+                        return $allCabangs->first(fn ($c) => strtoupper(trim((string) $c->kode)) === $canonCode);
+                    }
+                }
+                return null;
+            };
 
-                $sasVal = $sd['sas']['is_placeholder'] ? null : $sd['sas']['exam'];
-                $naSas = null;
-                if (! $sd['sas']['is_placeholder'] && $sasVal !== null) {
-                    $fmt2 = array_values(array_filter($sd['sas']['formatifs'], fn ($v) => $v !== null));
-                    $ah2 = array_values(array_filter($sd['sas']['ahs'], fn ($v) => $v !== null));
-                    if (! empty($fmt2) && ! empty($ah2)) {
-                        $naSas = round((array_sum($fmt2) / count($fmt2)) * 0.4 + (array_sum($ah2) / count($ah2)) * 0.3 + $sasVal * 0.3, 2);
-                        $sbSasFill++;
+            $sbService = app(SeniBudayaService::class);
+            $sbStatsByTingkat = [];
+            $sbTpsByCabang = SeniBudayaTp::where('semester_id', $semester->id)
+                ->where('is_active', true)
+                ->orderBy('urutan')
+                ->get()
+                ->groupBy('seni_budaya_id');
+
+            foreach ($senbudRows as $siswaId => $sd) {
+                $tingkat = $sd['tingkat'];
+                if (! isset($sbStatsByTingkat[$tingkat])) {
+                    $sbStatsByTingkat[$tingkat] = ['students' => 0, 'sts' => 0, 'sas' => 0, 'na' => 0];
+                }
+                $sbStatsByTingkat[$tingkat]['students']++;
+
+                $anggota = $senbudBySiswa->get($siswaId);
+                $targetCabang = $resolveCabang((string) ($sd['cabang_nama'] ?? ''));
+
+                if ($targetCabang && (! $anggota || (int) $anggota->seni_budaya_id !== (int) $targetCabang->id)) {
+                    if ($commit) {
+                        $resEnroll = $sbService->enrollStudent($siswaId, $targetCabang->id, $semester->id);
+                        $anggota = $resEnroll['anggota']->load('seniBudaya');
+                        $senbudBySiswa->put($siswaId, $anggota);
+                    } else {
+                        $anggota = $anggota ? clone $anggota : new SeniBudayaAnggota([
+                            'siswa_id' => $siswaId,
+                            'semester_id' => $semester->id,
+                            'nilai_presensi' => 100.0,
+                            'persentase_kehadiran' => 100.0,
+                            'status_keanggotaan' => 'aktif',
+                        ]);
+                        $anggota->seni_budaya_id = $targetCabang->id;
+                        $anggota->setRelation('seniBudaya', $targetCabang);
                     }
                 }
 
+                if (! $anggota) {
+                    $this->anomalies[] = "Siswa {$sd['siswa']->nama} tidak terdaftar di cabang Seni Budaya manapun.";
+                    continue;
+                }
+
+                // Pertahankan STS 1 eksisting jika pada file bernilai null / error formula (#REF!)
+                $stsVal = $sd['sts']['exam'] ?? ($anggota->sts_1 !== null ? (float) $anggota->sts_1 : null);
+                $naSts = $stsVal !== null
+                    ? round((float) $stsVal, 2)
+                    : ($anggota->nilai_akhir_sts_1 !== null ? round((float) $anggota->nilai_akhir_sts_1, 2) : null);
+                if ($naSts !== null) {
+                    $sbStatsByTingkat[$tingkat]['sts']++;
+                }
+
+                $sasVal = $sd['sas']['is_placeholder'] ? null : $sd['sas']['exam'];
+                $naSas = $sasVal !== null ? round((float) $sasVal, 2) : null;
+                if ($naSas !== null) {
+                    $sbStatsByTingkat[$tingkat]['sas']++;
+                }
+
+                // Ketat seperti mapel lain: wajib punya kedua nilai STS 1 & SAS agar nilai_akhir terisi
                 $naSem = ($naSts !== null && $naSas !== null) ? round(($naSts + $naSas) / 2, 0) : null;
                 if ($naSem !== null) {
-                    $sbNaComp++;
+                    $sbStatsByTingkat[$tingkat]['na']++;
                 }
 
                 $this->stats['senbud_updated']++;
                 if ($commit) {
-                    $sbTpSas = SeniBudayaTp::where('seni_budaya_id', $anggota->seni_budaya_id)
-                        ->where('semester_id', $semester->id)
-                        ->where('target_asesmen', 'SAS')
-                        ->first();
+                    $cabangId = (int) $anggota->seni_budaya_id;
+                    $cabangKkm = (float) ($anggota->seniBudaya?->kkm ?? 75);
+                    $cabangTps = $sbTpsByCabang->get($cabangId, collect());
+                    $tpSts1 = $cabangTps->first(fn ($t) => strtoupper(trim((string) $t->target_asesmen)) === 'STS 1');
+                    $tpSas = $cabangTps->first(fn ($t) => strtoupper(trim((string) $t->target_asesmen)) === 'SAS');
+
+                    $tpEvals = $anggota->tp_evaluations ?? [];
                     $descEvals = $anggota->deskripsi_evaluations ?? [];
+
+                    $buildSinglePeriodDesc = function (?SeniBudayaTp $tp, ?float $score) use ($cabangKkm): array {
+                        if (! $tp || $score === null) {
+                            return ['deskripsi_tertinggi' => null, 'deskripsi_terendah' => null];
+                        }
+                        $clean = lcfirst(rtrim(preg_replace('/^(?:Peserta didik|Siswa|Murid|Anak-anak)\s+(?:mampu\s+|dapat\s+)?|^(?:Mampu|Dapat)\s+/i', '', trim((string) $tp->deskripsi)), '.'));
+                        if ($score >= $cabangKkm) {
+                            $prefix = $score >= 90 ? 'Menunjukkan penguasaan yang sangat baik dalam ' : ($score >= 80 ? 'Menunjukkan penguasaan yang baik dalam ' : 'Cukup menguasai dalam ');
+                            return ['deskripsi_tertinggi' => $prefix . $clean . '.', 'deskripsi_terendah' => null];
+                        }
+                        return ['deskripsi_tertinggi' => null, 'deskripsi_terendah' => 'Perlu bimbingan dalam ' . $clean . '.'];
+                    };
+
+                    if ($naSts !== null && $tpSts1) {
+                        $tpEvals['STS 1'] = [
+                            'tercapai' => $naSts >= $cabangKkm ? [$tpSts1->id] : [],
+                            'bimbingan' => $naSts < $cabangKkm ? [$tpSts1->id] : [],
+                        ];
+                        $d1 = $buildSinglePeriodDesc($tpSts1, $naSts);
+                        $descEvals['STS 1'] = array_merge($d1, ['deskripsi_manual' => $descEvals['STS 1']['deskripsi_manual'] ?? null]);
+                    }
+
+                    $sasTercapai = [];
+                    $sasBimbingan = [];
+                    if ($naSas !== null && $tpSas) {
+                        $sasTercapai = $naSas >= $cabangKkm ? [$tpSas->id] : [];
+                        $sasBimbingan = $naSas < $cabangKkm ? [$tpSas->id] : [];
+                        $tpEvals['SAS'] = [
+                            'tercapai' => $sasTercapai,
+                            'bimbingan' => $sasBimbingan,
+                        ];
+                        $d2 = $buildSinglePeriodDesc($tpSas, $naSas);
+                        $descEvals['SAS'] = array_merge($d2, ['deskripsi_manual' => $descEvals['SAS']['deskripsi_manual'] ?? null]);
+                    }
+
                     $descTinggi = null;
-                    if ($naSem !== null && $sbTpSas) {
-                        $clean = lcfirst(rtrim(preg_replace('/^(Peserta didik mampu|Siswa mampu|Murid mampu|Murid dapat|Anak-anak mampu|Mampu|Dapat)\s+/i', '', trim((string) $sbTpSas->deskripsi)), '.'));
-                        $prefix = $naSem >= 90 ? 'Menunjukkan penguasaan yang sangat baik dalam ' : ($naSem >= 80 ? 'Menunjukkan penguasaan yang baik dalam ' : ($naSem >= 75 ? 'Cukup menguasai dalam ' : 'Perlu bimbingan dalam '));
-                        $descTinggi = $prefix . $clean . '.';
-                        $descEvals['SAS'] = ['deskripsi_tertinggi' => $descTinggi, 'deskripsi_terendah' => ''];
+                    $descRendah = null;
+                    if ($naSem !== null && ($tpSts1 || $tpSas)) {
+                        $sbTpScores = [];
+                        $sbTpsCalc = collect();
+                        if ($tpSts1 && $naSts !== null) {
+                            $c1 = clone $tpSts1;
+                            $c1->target_periode = '9M1';
+                            $sbTpScores[$c1->id] = $naSts;
+                            $sbTpsCalc->push($c1);
+                        }
+                        if ($tpSas && $naSas !== null) {
+                            $c2 = clone $tpSas;
+                            $c2->target_periode = '9M2';
+                            $sbTpScores[$c2->id] = $naSas;
+                            $sbTpsCalc->push($c2);
+                        }
+                        $narr = $this->calculator->generatePemerintahSemesterNarration($sbTpScores, $sbTpsCalc, $cabangKkm);
+                        $descTinggi = $narr['deskripsi_tertinggi'] ?: null;
+                        $descRendah = $narr['deskripsi_terendah'] ?: null;
+                    }
+
+                    $huruf = null;
+                    if ($naSem !== null) {
+                        $huruf = $naSem >= 90 ? 'A' : ($naSem >= 80 ? 'B' : ($naSem >= $cabangKkm ? 'C' : 'D'));
                     }
 
                     $anggota->update([
@@ -775,57 +971,122 @@ class LegerSemesterExcelImportService
                         'sas' => $sasVal,
                         'nilai_akhir_sas' => $naSas,
                         'nilai_akhir' => $naSem,
+                        'nilai_huruf' => $huruf,
+                        'tp_tercapai_ids' => $sasTercapai,
+                        'tp_perlu_bimbingan_ids' => $sasBimbingan,
+                        'tp_evaluations' => $tpEvals,
                         'deskripsi_tertinggi' => $descTinggi,
+                        'deskripsi_terendah' => $descRendah,
                         'deskripsi_evaluations' => $descEvals,
                     ]);
                 }
             }
-            $this->stats['subject_summary']['X | SENI'] = [
-                'students' => count($senbudRows),
-                'sts_filled' => $sbStsFill,
-                'sas_filled' => $sbSasFill,
-                'na_sem_computed' => $sbNaComp,
-                'tp_9m1' => 1,
-                'tp_9m2' => 1,
-            ];
+            foreach ($sbStatsByTingkat as $sbT => $sbInfo) {
+                $this->stats['subject_summary']["{$sbT} | SENI"] = [
+                    'students' => $sbInfo['students'],
+                    'sts_filled' => $sbInfo['sts'],
+                    'sas_filled' => $sbInfo['sas'],
+                    'na_sem_computed' => $sbInfo['na'],
+                    'tp_9m1' => 1,
+                    'tp_9m2' => 1,
+                ];
+            }
 
-            // 4. Update Ekstrakurikuler SAS (hanya jika nilai SAS terisi)
+            // 4. Update Ekstrakurikuler (SAS dan opsional enroll + fallback STS bila --sync-upd)
             $updImport = app(UpdSenbudMasterImportService::class);
             $ekskulSvc = app(EkstrakurikulerService::class);
+            $ekskulsByName = Ekstrakurikuler::all()->keyBy(fn ($e) => strtolower(trim((string) $e->nama)));
+            $scoreForPred = fn (string $pred): float => (float) (EkstrakurikulerService::predikatOptions()[$pred]['default_score'] ?? 83);
+
             foreach ($ekskulSasRows as $er) {
                 $norm = $updImport->normalizeUpdName($er['upd_nama']);
-                $parsed = $updImport->parseScoreOrPredikat($er['sas_raw']);
-                if (! $norm || ! $parsed['present'] || ! $parsed['valid']) {
+                if (! $norm) {
                     continue;
                 }
+                $eksModel = $ekskulsByName->get(strtolower(trim((string) $norm['nama'])));
+                if (! $eksModel) {
+                    $this->anomalies[] = "Ekskul tidak dikenal '{$er['upd_nama']}' ({$er['siswa_nama']}) dilewati.";
+                    continue;
+                }
+
+                $parsedSas = $updImport->parseScoreOrPredikat($er['sas_raw'] ?? '');
+                $parsedSts = $updImport->parseScoreOrPredikat($er['sts_raw'] ?? '');
+                $hasValidSas = $parsedSas['present'] && $parsedSas['valid'];
+                $hasValidSts = $parsedSts['present'] && $parsedSts['valid'];
+
+                if (! $syncUpdAll && ! $hasValidSas) {
+                    continue;
+                }
+                if ($syncUpdAll && ! $hasValidSas && ! $hasValidSts) {
+                    if ($parsedSas['present'] && ! $parsedSas['valid']) {
+                        $this->anomalies[] = "Nilai SAS ekskul {$eksModel->nama} ({$er['siswa_nama']}) tidak valid: '{$er['sas_raw']}'.";
+                    }
+                    continue;
+                }
+
                 $anggota = EkstrakurikulerAnggota::with('ekstrakurikuler')
                     ->where('siswa_id', $er['siswa_id'])
                     ->where('semester_id', $semester->id)
-                    ->whereHas('ekstrakurikuler', fn ($q) => $q->where('nama', $norm['nama']))
+                    ->where('ekstrakurikuler_id', $eksModel->id)
                     ->first();
+
                 if (! $anggota) {
-                    continue;
+                    if (! $syncUpdAll) {
+                        continue;
+                    }
+                    $this->stats['ekskul_enrolled']++;
+                    if ($commit) {
+                        $anggota = EkstrakurikulerAnggota::create([
+                            'ekstrakurikuler_id' => $eksModel->id,
+                            'siswa_id' => $er['siswa_id'],
+                            'semester_id' => $semester->id,
+                            'nilai_presensi' => 100,
+                            'persentase_kehadiran' => 100,
+                            'status_keanggotaan' => 'aktif',
+                        ]);
+                    }
                 }
+
                 $this->stats['ekskul_sas_updated']++;
-                if ($commit) {
+                if ($commit && $anggota) {
                     $evals = $anggota->evaluations ?? [];
-                    $score = $parsed['numeric'] ?? EkstrakurikulerService::defaultScoreForPredikat($parsed['predikat'] ?? 'Baik');
-                    $pred = $parsed['predikat'] ?? $ekskulSvc->resolvePredikatFromScore($score);
+                    $effSas = $hasValidSas ? $parsedSas : $parsedSts;
+                    $predSas = $effSas['predikat'] ?? $ekskulSvc->resolvePredikatFromScore((float) ($effSas['numeric'] ?? 83));
+                    $scoreSas = $effSas['numeric'] ?? $scoreForPred($predSas);
                     $evals['SAS'] = [
-                        'asesmen' => $score,
+                        'asesmen' => $scoreSas,
                         'nilai_presensi' => (float) ($anggota->nilai_presensi ?? 100),
-                        'nilai_akhir' => $score,
-                        'nilai_huruf' => $pred,
-                        'deskripsi' => "Menunjukkan partisipasi yang {$pred} dalam kegiatan {$norm['nama']}.",
-                        'predikat_manual' => (bool) $parsed['is_manual'],
+                        'nilai_akhir' => $scoreSas,
+                        'nilai_huruf' => $predSas,
+                        'deskripsi' => "Menunjukkan partisipasi yang {$predSas} dalam kegiatan {$eksModel->nama}.",
+                        'predikat_manual' => (bool) ($effSas['is_manual'] ?? false),
                     ];
-                    $anggota->update([
-                        'sas' => $score,
-                        'nilai_angka' => $score,
-                        'nilai_huruf' => $pred,
+
+                    $updatePayload = [
+                        'sas' => $scoreSas,
+                        'nilai_angka' => $scoreSas,
+                        'nilai_huruf' => $predSas,
                         'deskripsi' => $evals['SAS']['deskripsi'],
                         'evaluations' => $evals,
-                    ]);
+                        'status_keanggotaan' => 'aktif',
+                    ];
+
+                    if ($syncUpdAll && $hasValidSts) {
+                        $predSts = $parsedSts['predikat'] ?? $ekskulSvc->resolvePredikatFromScore((float) ($parsedSts['numeric'] ?? 83));
+                        $scoreSts = $parsedSts['numeric'] ?? $scoreForPred($predSts);
+                        $evals['STS 1'] = [
+                            'asesmen' => $scoreSts,
+                            'nilai_presensi' => (float) ($anggota->nilai_presensi ?? 100),
+                            'nilai_akhir' => $scoreSts,
+                            'nilai_huruf' => $predSts,
+                            'deskripsi' => "Menunjukkan partisipasi yang {$predSts} dalam kegiatan {$eksModel->nama}.",
+                            'predikat_manual' => (bool) ($parsedSts['is_manual'] ?? false),
+                        ];
+                        $updatePayload['sts_1'] = $scoreSts;
+                        $updatePayload['evaluations'] = $evals;
+                    }
+
+                    $anggota->update($updatePayload);
                 }
             }
         };
@@ -1139,6 +1400,64 @@ class LegerSemesterExcelImportService
     protected function parseKelasSheet(ZipArchive $zip, string $sheetName, string $tingkat): array
     {
         $rows = $this->streamSheetRows($zip, $sheetName, 200, 405);
+        return $this->parseKelasRows($rows);
+    }
+
+    protected function parseKelasCsv(string $filePath): array
+    {
+        $fh = fopen($filePath, 'r');
+        if (! $fh) {
+            throw new \RuntimeException("Gagal membuka file CSV: {$filePath}");
+        }
+
+        $rows = [];
+        $rowNum = 0;
+        $headerColCount = null;
+        try {
+            while (($line = fgetcsv($fh, 0, ',', '"', '')) !== false) {
+                $rowNum++;
+                if ($rowNum > 200) {
+                    break;
+                }
+                if ($rowNum === 1 && isset($line[0])) {
+                    $line[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $line[0]);
+                }
+                if ($rowNum === 5) {
+                    $headerColCount = count($line);
+                }
+                // Perbaiki baris dengan tepat 1 sel duplikat sisipan di blok Bahasa Sunda (mis. NIS 12601206 Jumartiani)
+                if (
+                    $rowNum >= 6
+                    && $headerColCount !== null
+                    && count($line) === $headerColCount + 1
+                    && trim((string) ($line[114] ?? '')) === trim((string) ($line[115] ?? ''))
+                ) {
+                    $nisLog = $this->normalizeNipd($line[1] ?? '');
+                    $namaLog = trim((string) ($line[2] ?? ''));
+                    $line = array_merge(array_slice($line, 0, 115), array_slice($line, 116));
+                    $this->anomalies[] = "Baris CSV R{$rowNum} NIS {$nisLog} ({$namaLog}) diluruskan dari " . ($headerColCount + 1) . " menjadi {$headerColCount} kolom.";
+                }
+                $cells = [];
+                $maxCol = min(count($line), 405);
+                for ($i = 0; $i < $maxCol; $i++) {
+                    $val = $line[$i];
+                    if ($val !== null && $val !== '') {
+                        $cells[$i + 1] = $val;
+                    }
+                }
+                if (! empty($cells)) {
+                    $rows[$rowNum] = $cells;
+                }
+            }
+        } finally {
+            fclose($fh);
+        }
+
+        return $this->parseKelasRows($rows);
+    }
+
+    protected function parseKelasRows(array $rows): array
+    {
         $r2 = $rows[2] ?? [];
         $r3 = $rows[3] ?? [];
 
@@ -1192,14 +1511,20 @@ class LegerSemesterExcelImportService
             }
         }
 
-        // Deteksi kolom UPD 1/2 SAS
+        // Deteksi kolom PRAMUKA, UPD 1/2 STS & SAS, dan NAMA SENBUD
         $updCols = [];
+        $senbudCol = null;
+        $pramukaCol = null;
         foreach ($r2 as $col => $title) {
             $u = strtoupper(trim((string) $title));
+            if ($u === 'PRAMUKA') $pramukaCol = $col;
             if ($u === 'UPD 1') $updCols['upd1'] = $col;
+            if ($u === 'NILAI 1 (STS)') $updCols['sts1'] = $col;
             if ($u === 'NILAI 1 (SAS)') $updCols['sas1'] = $col;
             if ($u === 'UPD 2') $updCols['upd2'] = $col;
+            if ($u === 'NILAI 2 (STS)') $updCols['sts2'] = $col;
             if ($u === 'NILAI 2 (SAS)') $updCols['sas2'] = $col;
+            if ($u === 'NAMA SENBUD') $senbudCol = $col;
         }
 
         $students = [];
@@ -1230,16 +1555,29 @@ class LegerSemesterExcelImportService
             }
 
             $updSas = [];
-            if (isset($updCols['upd1'], $updCols['sas1'])) {
-                $updSas[] = ['nama' => trim((string) ($r[$updCols['upd1']] ?? '')), 'sas' => trim((string) ($r[$updCols['sas1']] ?? ''))];
+            if ($pramukaCol !== null && trim((string) ($r[$pramukaCol] ?? '')) !== '') {
+                $pVal = trim((string) $r[$pramukaCol]);
+                $updSas[] = ['nama' => 'Pramuka (Wajib)', 'sts' => $pVal, 'sas' => $pVal];
             }
-            if (isset($updCols['upd2'], $updCols['sas2'])) {
-                $updSas[] = ['nama' => trim((string) ($r[$updCols['upd2']] ?? '')), 'sas' => trim((string) ($r[$updCols['sas2']] ?? ''))];
+            if (isset($updCols['upd1'])) {
+                $updSas[] = [
+                    'nama' => trim((string) ($r[$updCols['upd1']] ?? '')),
+                    'sts' => isset($updCols['sts1']) ? trim((string) ($r[$updCols['sts1']] ?? '')) : '',
+                    'sas' => isset($updCols['sas1']) ? trim((string) ($r[$updCols['sas1']] ?? '')) : '',
+                ];
+            }
+            if (isset($updCols['upd2'])) {
+                $updSas[] = [
+                    'nama' => trim((string) ($r[$updCols['upd2']] ?? '')),
+                    'sts' => isset($updCols['sts2']) ? trim((string) ($r[$updCols['sts2']] ?? '')) : '',
+                    'sas' => isset($updCols['sas2']) ? trim((string) ($r[$updCols['sas2']] ?? '')) : '',
+                ];
             }
 
             $students[$rNum] = [
                 'nis' => $nis,
                 'nama' => $nama,
+                'senbud_nama' => $senbudCol ? trim((string) ($r[$senbudCol] ?? '')) : '',
                 'blocks' => $blockData,
                 'upd_sas' => $updSas,
             ];
@@ -1300,7 +1638,7 @@ class LegerSemesterExcelImportService
             return isset($map[$jurusanKode]) ? ['type' => 'mapel', 'kode' => $map[$jurusanKode]] : null;
         }
         if (str_contains($h, 'SENI BUDAYA')) {
-            return $tingkat === 'X' ? ['type' => 'senbud'] : null;
+            return in_array($tingkat, ['X', 'XI'], true) ? ['type' => 'senbud'] : null;
         }
         if ($h === 'KKA') {
             return $tingkat === 'X' ? ['type' => 'mapil_kka'] : null;

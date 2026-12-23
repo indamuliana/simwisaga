@@ -465,4 +465,280 @@ class MapelPilihanScoreService
 
         return $rows;
     }
+
+    /**
+     * Lengkapi 4 TP semester 1 (TP 3 & TP 4 pada 9M2) dan nilai rentang 75-80
+     * untuk Mapel Pilihan tingkat XI secara idempoten.
+     *
+     * @return array<string, array{tp_added: int, students_updated: int}>
+     */
+    public function syncAndCompleteSemester1(
+        Semester $semester,
+        array $targetKodes = ['MEL-LN', 'BKR-PMN', 'BKR-HTL', 'BKR-PPLG']
+    ): array {
+        $tpBlueprints = $this->xiExtraTpBlueprints();
+        $summary = [];
+
+        $mapils = MapelPilihan::where('tahun_ajaran_id', $semester->tahun_ajaran_id)
+            ->whereIn('kode', $targetKodes)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($mapils as $mapil) {
+            $kode = strtoupper((string) $mapil->kode);
+            $kkm = max(75.0, (float) ($mapil->kkm_default ?? 75));
+            $tpAdded = 0;
+
+            foreach ($tpBlueprints[$kode] ?? [] as $tpDef) {
+                $existing = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
+                    ->where('semester_id', $semester->id)
+                    ->where('urutan', $tpDef['urutan'])
+                    ->first();
+
+                if (! $existing) {
+                    MapelPilihanTp::create([
+                        'mapel_pilihan_id' => $mapil->id,
+                        'semester_id' => $semester->id,
+                        'kode_tp' => $tpDef['kode_tp'],
+                        'lingkup_materi' => $tpDef['lingkup_materi'],
+                        'deskripsi_tp' => $tpDef['deskripsi_tp'],
+                        'kode_ah' => $tpDef['kode_ah'],
+                        'target_periode' => $tpDef['target_periode'],
+                        'urutan' => $tpDef['urutan'],
+                    ]);
+                    $tpAdded++;
+                }
+            }
+
+            $allTps = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
+                ->where('semester_id', $semester->id)
+                ->orderBy('urutan')
+                ->get();
+
+            $anggotas = MapelPilihanAnggota::with('siswa')
+                ->where('mapel_pilihan_id', $mapil->id)
+                ->where('status', 'aktif')
+                ->whereHas('siswa', fn ($q) => $q->where('status', 'aktif'))
+                ->get();
+
+            $studentsUpdated = 0;
+
+            foreach ($anggotas as $anggota) {
+                $siswaId = $anggota->siswa_id;
+                $changed = false;
+
+                $existingFormatifs = NilaiMapelPilihanFormatif::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswaId)
+                    ->where('semester_id', $semester->id)
+                    ->get()
+                    ->keyBy('mapel_pilihan_tp_id');
+
+                $existingNhs = NilaiMapelPilihanHarian::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswaId)
+                    ->get()
+                    ->keyBy('target_periode');
+
+                $existingSum = NilaiMapelPilihanSumatif::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswaId)
+                    ->where('semester_id', $semester->id)
+                    ->first();
+
+                // Pastikan komponen 9M1 bernilai minimal KKM; jika 9M1 sudah tinggi (>80),
+                // komponen 9M2 yang masih kosong/<KKM dibatasi agar NA tetap di rentang 75-80.
+                $tpScores = [];
+                $tpsB1 = $allTps->filter(fn ($tp) => ($tp->target_periode === '9M1') || empty($tp->target_periode));
+                foreach ($tpsB1->values() as $idx => $tp) {
+                    $cur = $existingFormatifs->get($tp->id)?->nilai;
+                    if ($cur === null || (float) $cur < $kkm) {
+                        $maxB1 = $tpScores !== [] && max($tpScores) >= 82 ? 76 : 78;
+                        $val = $this->deterministicRangeScore($kode, $siswaId, "tp{$tp->urutan}", 75, $maxB1);
+                        $this->saveFormatifScore($mapil->id, $siswaId, $semester->id, $tp, $val, $idx === 0 ? 'AH 1' : 'AH 2');
+                        $tpScores[$tp->id] = (float) $val;
+                        $changed = true;
+                    } else {
+                        $tpScores[$tp->id] = (float) $cur;
+                    }
+                }
+
+                $nh1Cur = $existingNhs->get('9M1')?->nilai;
+                if ($nh1Cur === null || (float) $nh1Cur < $kkm) {
+                    $nh1Val = (float) $this->deterministicRangeScore($kode, $siswaId, 'nh9m1', 76, 79);
+                    NilaiMapelPilihanHarian::updateOrCreate(
+                        ['siswa_id' => $siswaId, 'mapel_pilihan_id' => $mapil->id, 'target_periode' => '9M1'],
+                        ['nilai' => $nh1Val]
+                    );
+                    $changed = true;
+                } else {
+                    $nh1Val = (float) $nh1Cur;
+                }
+
+                $stsCur = $existingSum?->sts_1;
+                if ($stsCur === null || (float) $stsCur < $kkm) {
+                    $stsVal = (float) $this->deterministicRangeScore($kode, $siswaId, 'sts1', 75, 79);
+                    $changed = true;
+                } else {
+                    $stsVal = (float) $stsCur;
+                }
+
+                $b1TpVals = array_intersect_key($tpScores, array_flip($tpsB1->pluck('id')->all()));
+                $rataB1 = ! empty($b1TpVals) ? array_sum($b1TpVals) / count($b1TpVals) : 77.0;
+                $est9m1 = ($rataB1 * 0.4) + ($stsVal * 0.3) + ($nh1Val * 0.3);
+                $b2Max = $est9m1 >= 83.5 ? 75 : ($est9m1 >= 81.0 ? 76 : 79);
+
+                foreach ($allTps->where('target_periode', '9M2')->values() as $idx => $tp) {
+                    $cur = $existingFormatifs->get($tp->id)?->nilai;
+                    if ($cur === null || (float) $cur < $kkm) {
+                        $val = $this->deterministicRangeScore($kode, $siswaId, "tp{$tp->urutan}", 75, $b2Max);
+                        $this->saveFormatifScore($mapil->id, $siswaId, $semester->id, $tp, $val, $idx === 0 ? 'AH 3' : 'AH 4');
+                        $changed = true;
+                    }
+                }
+
+                $nh2Cur = $existingNhs->get('9M2')?->nilai;
+                if ($nh2Cur === null || (float) $nh2Cur < $kkm) {
+                    $nh2Val = (float) $this->deterministicRangeScore($kode, $siswaId, 'nh9m2', 75, $b2Max);
+                    NilaiMapelPilihanHarian::updateOrCreate(
+                        ['siswa_id' => $siswaId, 'mapel_pilihan_id' => $mapil->id, 'target_periode' => '9M2'],
+                        ['nilai' => $nh2Val]
+                    );
+                    $changed = true;
+                }
+
+                $sasCur = $existingSum?->sas;
+                if ($sasCur === null || (float) $sasCur < $kkm) {
+                    $sasVal = (float) $this->deterministicRangeScore($kode, $siswaId, 'sas', 75, $b2Max);
+                    $changed = true;
+                } else {
+                    $sasVal = (float) $sasCur;
+                }
+
+                if ($stsCur === null || (float) $stsCur < $kkm || $sasCur === null || (float) $sasCur < $kkm) {
+                    NilaiMapelPilihanSumatif::updateOrCreate(
+                        [
+                            'mapel_pilihan_id' => $mapil->id,
+                            'siswa_id' => $siswaId,
+                            'semester_id' => $semester->id,
+                        ],
+                        [
+                            'sts_1' => $stsVal,
+                            'sas' => $sasVal,
+                        ]
+                    );
+                }
+
+                if ($changed) {
+                    $studentsUpdated++;
+                }
+            }
+
+            $this->calculateAndSaveRekap($mapil, $semester);
+
+            $summary[$kode] = [
+                'tp_added' => $tpAdded,
+                'students_updated' => $studentsUpdated,
+            ];
+        }
+
+        return $summary;
+    }
+
+    protected function saveFormatifScore(
+        int $mapilId,
+        int $siswaId,
+        int $semesterId,
+        MapelPilihanTp $tp,
+        float $nilai,
+        string $fallbackKodeAh
+    ): void {
+        NilaiMapelPilihanFormatif::updateOrCreate(
+            [
+                'mapel_pilihan_id' => $mapilId,
+                'siswa_id' => $siswaId,
+                'semester_id' => $semesterId,
+                'mapel_pilihan_tp_id' => $tp->id,
+            ],
+            [
+                'kode_ah' => $tp->kode_ah ?: $fallbackKodeAh,
+                'nilai' => $nilai,
+            ]
+        );
+    }
+
+    /**
+     * Menghasilkan skor deterministik pada rentang [$min, $max] per siswa & slot.
+     */
+    protected function deterministicRangeScore(string $kode, int $siswaId, string $slot, int $min, int $max): int
+    {
+        if ($max <= $min) {
+            return $min;
+        }
+
+        $span = ($max - $min) + 1;
+        $hash = (int) sprintf('%u', crc32("{$kode}:{$siswaId}:{$slot}"));
+
+        return $min + ($hash % $span);
+    }
+
+    /**
+     * Definisi TP 3 dan TP 4 (blok 9M2) untuk Mapel Pilihan tingkat XI yang baru memiliki 2 TP.
+     */
+    protected function xiExtraTpBlueprints(): array
+    {
+        return [
+            'MEL-LN' => [
+                [
+                    'urutan' => 3,
+                    'kode_tp' => 'TP 3',
+                    'kode_ah' => 'AH 3',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Pemahaman Teks dan Percakapan Dasar',
+                    'deskripsi_tp' => 'Murid mampu memahami informasi utama dari teks dan percakapan sederhana berbahasa Jerman dalam konteks kehidupan sehari-hari dan dunia kerja.',
+                ],
+                [
+                    'urutan' => 4,
+                    'kode_tp' => 'TP 4',
+                    'kode_ah' => 'AH 4',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Komunikasi Lisan dan Budaya Kerja Ausbildung',
+                    'deskripsi_tp' => 'Murid mampu mempraktikkan perkenalan diri, dialog keseharian sederhana dalam bahasa Jerman, serta mengenali etos dan budaya kerja program Ausbildung.',
+                ],
+            ],
+            'BKR-PMN' => [
+                [
+                    'urutan' => 3,
+                    'kode_tp' => 'TP 3',
+                    'kode_ah' => 'AH 3',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Promosi Digital dan Komunikasi Penjualan',
+                    'deskripsi_tp' => 'Murid mampu menyusun materi promosi pemasaran digital dan melakukan komunikasi penjualan secara efektif sesuai target pasar industri.',
+                ],
+                [
+                    'urutan' => 4,
+                    'kode_tp' => 'TP 4',
+                    'kode_ah' => 'AH 4',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Evaluasi Proyek dan Etika Kerja Industri',
+                    'deskripsi_tp' => 'Murid mampu mengevaluasi hasil pelaksanaan proyek pemasaran serta menunjukkan sikap kerja profesional dan kolaboratif sesuai standar industri.',
+                ],
+            ],
+            'BKR-HTL' => [
+                [
+                    'urutan' => 3,
+                    'kode_tp' => 'TP 3',
+                    'kode_ah' => 'AH 3',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Grooming dan Komunikasi Perhotelan',
+                    'deskripsi_tp' => 'Murid mampu menerapkan standar penampilan diri (grooming), etika komunikasi perhotelan, dan pelayanan prima sesuai standar industri HOREKA.',
+                ],
+                [
+                    'urutan' => 4,
+                    'kode_tp' => 'TP 4',
+                    'kode_ah' => 'AH 4',
+                    'target_periode' => '9M2',
+                    'lingkup_materi' => 'Simulasi SOP Operasional HOREKA',
+                    'deskripsi_tp' => 'Murid mampu mempraktikkan simulasi prosedur kerja dasar operasional perhotelan serta kesiapan budaya kerja industri HOREKA.',
+                ],
+            ],
+        ];
+    }
 }

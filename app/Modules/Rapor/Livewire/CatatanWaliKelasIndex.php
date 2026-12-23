@@ -9,6 +9,8 @@ use App\Modules\Akademik\Support\AcademicContext;
 use App\Modules\Kepegawaian\Models\Pegawai;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Rapor\Models\CatatanWaliKelas;
+use App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService;
+use App\Modules\Rapor\Services\RaporScoreService;
 use App\Modules\Sistem\Models\PeriodeRapor;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -31,6 +33,9 @@ class CatatanWaliKelasIndex extends Component
     public string $search = '';
     public array $catatans = []; // [siswa_id => string]
     public array $siswaPrestasis = []; // [siswa_id => Collection]
+    public array $siswaSummaries = []; // [siswa_id => array skalar]
+    public array $autoPreviews = []; // [siswa_id => string]
+    public array $variationSeeds = []; // [siswa_id => int]
 
     public bool $canSelectAll = false;
 
@@ -85,6 +90,7 @@ class CatatanWaliKelasIndex extends Component
 
     public function updatedSelectedPeriodeId(): void
     {
+        $this->variationSeeds = [];
         $this->loadCatatans();
     }
 
@@ -191,9 +197,13 @@ class CatatanWaliKelasIndex extends Component
         $siswas = $this->siswas;
         if ($siswas->isEmpty()) {
             $this->catatans = [];
+            $this->siswaPrestasis = [];
+            $this->siswaSummaries = [];
+            $this->autoPreviews = [];
             return;
         }
 
+        $siswas->loadMissing(['rombel.jurusan', 'rayon.pembimbing.pegawai', 'riwayatAkademiks']);
         $siswaIds = $siswas->pluck('id')->all();
 
         $query = CatatanWaliKelas::where('semester_id', $currentSem->id)
@@ -207,13 +217,135 @@ class CatatanWaliKelasIndex extends Component
 
         $existing = $query->get()->keyBy('siswa_id');
 
-        $raporService = app(\App\Modules\Rapor\Services\RaporScoreService::class);
+        $raporService = app(RaporScoreService::class);
+        $generator = app(CatatanWaliKelasGeneratorService::class);
+        $periode = $this->selectedPeriodeId ? PeriodeRapor::find($this->selectedPeriodeId) : null;
+        $semName = str_contains(strtolower((string) $currentSem->semester), 'genap') ? 'genap' : 'ganjil';
+        $ekskulPeriodKey = $periode ? $raporService->resolveTargetPeriodKey($periode, $currentSem) : ($semName === 'genap' ? 'SAT' : 'SAS');
+        $untilDate = $periode ? null : date('Y-m-d');
+
+        $raporService->clearCache();
+        $raporService->preloadCohort($siswas, $currentSem, $periode?->id, $untilDate);
+
         $this->catatans = [];
         $this->siswaPrestasis = [];
+        $this->siswaSummaries = [];
+        $this->autoPreviews = [];
         foreach ($siswas as $siswa) {
             $this->catatans[$siswa->id] = $existing->get($siswa->id)?->catatan ?? '';
-            $this->siswaPrestasis[$siswa->id] = $raporService->getPrestasiForSiswa($siswa->id, $currentSem->id, $this->selectedPeriodeId);
+            $prestasis = $raporService->getPrestasiForSiswa($siswa->id, $currentSem->id, $this->selectedPeriodeId);
+            $this->siswaPrestasis[$siswa->id] = $prestasis;
+
+            $records = $periode
+                ? $raporService->getWikramaAcademicRecords($siswa, $currentSem, $ekskulPeriodKey)
+                : $raporService->getPemerintahAcademicRecords($siswa, $currentSem);
+            $rekapAbsen = $raporService->getRekapAbsen($siswa->id, $currentSem->id, $periode, $untilDate);
+            $ekskuls = $raporService->getEkskuls($siswa->id, $currentSem->id, $ekskulPeriodKey);
+
+            $this->siswaSummaries[$siswa->id] = $generator->analyze($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $currentSem, $periode);
+            $this->autoPreviews[$siswa->id] = $generator->generate($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $currentSem, $periode, (int) ($this->variationSeeds[$siswa->id] ?? 0));
         }
+    }
+
+    public function generateAutoCatatan(int $siswaId, bool $shuffle = false): void
+    {
+        $currentSem = AcademicContext::currentSemester();
+        if (!$currentSem) {
+            return;
+        }
+
+        $siswa = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai', 'riwayatAkademiks'])->find($siswaId);
+        if (!$siswa) {
+            return;
+        }
+
+        if ($shuffle || trim($this->catatans[$siswaId] ?? '') !== '') {
+            $this->variationSeeds[$siswaId] = ((int) ($this->variationSeeds[$siswaId] ?? 0)) + 1;
+        }
+
+        $seed = (int) ($this->variationSeeds[$siswaId] ?? 0);
+        $note = $this->buildStudentAutoNote($siswa, $currentSem, $seed);
+        $this->catatans[$siswaId] = $note;
+        $this->autoPreviews[$siswaId] = $note;
+    }
+
+    public function generateBulkAuto(bool $overwriteExisting = false): void
+    {
+        $currentSem = AcademicContext::currentSemester();
+        if (!$currentSem) {
+            session()->flash('error', 'Semester aktif tidak ditemukan.');
+            return;
+        }
+
+        $siswas = $this->siswas;
+        if ($siswas->isEmpty()) {
+            return;
+        }
+
+        $siswas->loadMissing(['rombel.jurusan', 'rayon.pembimbing.pegawai', 'riwayatAkademiks']);
+
+        $raporService = app(RaporScoreService::class);
+        $generator = app(CatatanWaliKelasGeneratorService::class);
+        $periode = $this->selectedPeriodeId ? PeriodeRapor::find($this->selectedPeriodeId) : null;
+        $semName = str_contains(strtolower((string) $currentSem->semester), 'genap') ? 'genap' : 'ganjil';
+        $ekskulPeriodKey = $periode ? $raporService->resolveTargetPeriodKey($periode, $currentSem) : ($semName === 'genap' ? 'SAT' : 'SAS');
+        $untilDate = $periode ? null : date('Y-m-d');
+
+        $raporService->clearCache();
+        $raporService->preloadCohort($siswas, $currentSem, $periode?->id, $untilDate);
+
+        $count = 0;
+        foreach ($siswas as $siswa) {
+            $hasExisting = trim($this->catatans[$siswa->id] ?? '') !== '';
+            if (!$overwriteExisting && $hasExisting) {
+                continue;
+            }
+
+            if ($overwriteExisting) {
+                $this->variationSeeds[$siswa->id] = ((int) ($this->variationSeeds[$siswa->id] ?? 0)) + 1;
+            }
+
+            $records = $periode
+                ? $raporService->getWikramaAcademicRecords($siswa, $currentSem, $ekskulPeriodKey)
+                : $raporService->getPemerintahAcademicRecords($siswa, $currentSem);
+            $rekapAbsen = $raporService->getRekapAbsen($siswa->id, $currentSem->id, $periode, $untilDate);
+            $ekskuls = $raporService->getEkskuls($siswa->id, $currentSem->id, $ekskulPeriodKey);
+            $prestasis = $raporService->getPrestasiForSiswa($siswa->id, $currentSem->id, $this->selectedPeriodeId);
+
+            $seed = (int) ($this->variationSeeds[$siswa->id] ?? 0);
+            $note = $generator->generate($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $currentSem, $periode, $seed);
+            $this->siswaSummaries[$siswa->id] = $generator->analyze($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $currentSem, $periode);
+            $this->autoPreviews[$siswa->id] = $note;
+            $this->catatans[$siswa->id] = $note;
+            $count++;
+        }
+
+        if ($count > 0) {
+            session()->flash('message', "Berhasil membuat catatan otomatis untuk {$count} siswa. Silakan tinjau atau edit, lalu klik Simpan Seluruh Catatan.");
+        } else {
+            session()->flash('message', 'Semua catatan siswa yang tampil sudah terisi.');
+        }
+    }
+
+    protected function buildStudentAutoNote(Siswa $siswa, Semester $semester, int $variationOffset): string
+    {
+        $raporService = app(RaporScoreService::class);
+        $generator = app(CatatanWaliKelasGeneratorService::class);
+        $periode = $this->selectedPeriodeId ? PeriodeRapor::find($this->selectedPeriodeId) : null;
+        $semName = str_contains(strtolower((string) $semester->semester), 'genap') ? 'genap' : 'ganjil';
+        $ekskulPeriodKey = $periode ? $raporService->resolveTargetPeriodKey($periode, $semester) : ($semName === 'genap' ? 'SAT' : 'SAS');
+        $untilDate = $periode ? null : date('Y-m-d');
+
+        $records = $periode
+            ? $raporService->getWikramaAcademicRecords($siswa, $semester, $ekskulPeriodKey)
+            : $raporService->getPemerintahAcademicRecords($siswa, $semester);
+        $rekapAbsen = $raporService->getRekapAbsen($siswa->id, $semester->id, $periode, $untilDate);
+        $ekskuls = $raporService->getEkskuls($siswa->id, $semester->id, $ekskulPeriodKey);
+        $prestasis = $raporService->getPrestasiForSiswa($siswa->id, $semester->id, $this->selectedPeriodeId);
+
+        $this->siswaSummaries[$siswa->id] = $generator->analyze($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $semester, $periode);
+
+        return $generator->generate($siswa, $records, $rekapAbsen, $ekskuls, $prestasis, $semester, $periode, $variationOffset);
     }
 
     public function appendPrestasiToCatatan(int $siswaId): void

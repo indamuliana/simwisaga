@@ -283,7 +283,12 @@
 			<!-- D. Catatan Pembimbing Rayon -->
 			<div style="font-weight: bold; margin-bottom: 4px; font-size: 10pt;">D. Catatan Perkembangan Karakter & Akademik (Pembimbing Rayon)</div>
 			<div class="catatan-box">
-				<div style="font-size: 9pt;">{{ $catatan ?: 'Peserta didik terus menunjukkan kemajuan belajar dan kedisiplinan yang baik. Pertahankan dan tingkatkan prestasi pada periode selanjutnya.' }}</div>
+				@php
+					$catatanText = trim((string) ($catatan ?? '')) !== ''
+						? trim((string) $catatan)
+						: app(\App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService::class)->generateFromStudentData($data);
+				@endphp
+				<div style="font-size: 9pt;">{!! nl2br(e($catatanText)) !!}</div>
 				@if(!empty($prestasis) && $prestasis->isNotEmpty())
 					<div style="margin-top: 5px; border-top: 1px dashed #94a3b8; padding-top: 3px; font-size: 9pt;">
 						<strong style="font-size: 9pt;">Prestasi / Penghargaan yang Diraih pada Periode Ini:</strong>

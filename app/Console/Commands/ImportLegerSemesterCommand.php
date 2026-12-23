@@ -9,14 +9,28 @@ use Illuminate\Console\Command;
 
 class ImportLegerSemesterCommand extends Command
 {
-    protected $signature = 'siwaraga:import-leger-sem1 {file : Path absolut file Excel leger} {--commit : Simpan ke database (default: dry-run)}';
+    protected $signature = 'siwaraga:import-leger-sem1 {file : Path absolut file Excel (.xlsx) atau CSV (.csv) leger} {--tingkat= : Tingkat target (X atau XI), wajib diisi bila file berupa .csv} {--only=all : Fokus impor (all atau senbud)} {--skip-mapil : Lewati pembaruan Mapel Pilihan agar data DB tetap utuh} {--sync-upd : Daftarkan anggota UPD/Pramuka & salin predikat STS bila SAS kosong} {--commit : Simpan ke database (default: dry-run)}';
 
-    protected $description = 'Impor bertahap & idempoten leger Excel Semester 1 (Kelas X & XI) ke database SIRAGA.';
+    protected $description = 'Impor bertahap & idempoten leger Excel/CSV Semester 1 (Kelas X & XI) ke database SIRAGA.';
 
     public function handle(LegerSemesterExcelImportService $importer): int
     {
         $file = (string) $this->argument('file');
+        $tingkat = $this->option('tingkat') ? strtoupper(trim((string) $this->option('tingkat'))) : null;
+        $only = $this->option('only') ? strtolower(trim((string) $this->option('only'))) : 'all';
+        $skipMapil = (bool) $this->option('skip-mapil');
+        $syncUpd = (bool) $this->option('sync-upd');
         $commit = (bool) $this->option('commit');
+
+        if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'csv' && ! in_array($tingkat, ['X', 'XI'], true)) {
+            $this->error('Untuk file .csv, wajib sertakan --tingkat=X atau --tingkat=XI.');
+            return self::FAILURE;
+        }
+
+        if (! in_array($only, ['all', 'senbud'], true)) {
+            $this->error("Opsi --only harus 'all' atau 'senbud'.");
+            return self::FAILURE;
+        }
 
         $ta = TahunAjaran::where('nama', '2026/2027')->first()
             ?? TahunAjaran::where('is_active', true)->first();
@@ -32,9 +46,9 @@ class ImportLegerSemesterCommand extends Command
         $label = $commit ? 'COMMIT (SIMPAN KE DB)' : 'DRY-RUN (AUDIT SAJA)';
         $this->info("=== Impor Leger Semester 1 [{$label}] ===");
         $this->line("File: {$file}");
-        $this->line("Semester: #{$sem->id} ({$sem->semester}, TA {$ta?->nama})");
+        $this->line("Semester: #{$sem->id} ({$sem->semester}, TA {$ta?->nama}) | Mode: {$only}");
 
-        $res = $importer->import($file, $sem, $commit);
+        $res = $importer->import($file, $sem, $commit, $tingkat, $only, $skipMapil, $syncUpd);
         $s = $res['stats'];
 
         $this->newLine();
@@ -53,8 +67,8 @@ class ImportLegerSemesterCommand extends Command
         $this->line("  TP di-upsert: {$s['tps_upserted']} (sintetis tanpa teks: {$s['tps_synthetic_created']})");
         $this->line("  Formatif reguler: {$s['formatif_saved']} | AH: {$s['ah_saved']} | NH: {$s['nh_saved']} | Sumatif: {$s['sumatif_saved']} | NilaiAkhir: {$s['nilai_akhir_saved']}");
         $this->line("  Mapil formatif: {$s['mapil_formatif_saved']} | Sumatif: {$s['mapil_sumatif_saved']} | NilaiAkhir: {$s['mapil_akhir_saved']}");
-        $this->line("  Seni Budaya X diperbarui: {$s['senbud_updated']}");
-        $this->line("  Ekstrakurikuler SAS diperbarui: {$s['ekskul_sas_updated']}");
+        $this->line("  Seni Budaya diperbarui: {$s['senbud_updated']}");
+        $this->line("  Ekstrakurikuler SAS diperbarui: {$s['ekskul_sas_updated']} (anggota baru didaftarkan: {$s['ekskul_enrolled']})");
 
         if (! empty($s['subject_summary'])) {
             $this->newLine();

@@ -140,44 +140,43 @@ class AlignRaporSemesterMasterCommand extends Command
             }
 
             if ($seni) {
-                $seniXAdded = 0;
-                foreach ($jurusans as $jurusan) {
-                    $exists = StrukturKurikulum::where('tahun_ajaran_id', $ta->id)
-                        ->where('jurusan_id', $jurusan->id)
-                        ->where('tingkat', 'X')
-                        ->where('mapel_id', $seni->id)
-                        ->exists();
-                    if (! $exists) {
-                        $seniXAdded++;
-                    }
-                    if ($commit) {
-                        StrukturKurikulum::updateOrCreate(
-                            [
-                                'tahun_ajaran_id' => $ta->id,
-                                'jurusan_id' => $jurusan->id,
-                                'tingkat' => 'X',
-                                'mapel_id' => $seni->id,
-                            ],
-                            [
-                                'jp_per_minggu' => 2,
-                                'jp_ganjil' => 2,
-                                'jp_genap' => 2,
-                                'urutan' => 6,
-                            ]
-                        );
+                $seniAdded = 0;
+                foreach (['X', 'XI'] as $targetTingkat) {
+                    foreach ($jurusans as $jurusan) {
+                        $exists = StrukturKurikulum::where('tahun_ajaran_id', $ta->id)
+                            ->where('jurusan_id', $jurusan->id)
+                            ->where('tingkat', $targetTingkat)
+                            ->where('mapel_id', $seni->id)
+                            ->exists();
+                        if (! $exists) {
+                            $seniAdded++;
+                        }
+                        if ($commit) {
+                            StrukturKurikulum::updateOrCreate(
+                                [
+                                    'tahun_ajaran_id' => $ta->id,
+                                    'jurusan_id' => $jurusan->id,
+                                    'tingkat' => $targetTingkat,
+                                    'mapel_id' => $seni->id,
+                                ],
+                                [
+                                    'jp_per_minggu' => 2,
+                                    'jp_ganjil' => 2,
+                                    'jp_genap' => 2,
+                                    'urutan' => 6,
+                                ]
+                            );
+                        }
                     }
                 }
-                $seniXiCount = StrukturKurikulum::where('tahun_ajaran_id', $ta->id)
-                    ->where('tingkat', 'XI')
-                    ->where('mapel_id', $seni->id)
-                    ->count();
-                $report[] = "StrukturKurikulum SENI tingkat X: upsert {$jurusans->count()} jurusan (baru: {$seniXAdded}); SENI tingkat XI dihapus: {$seniXiCount} baris";
-                if ($commit && $seniXiCount > 0) {
-                    StrukturKurikulum::where('tahun_ajaran_id', $ta->id)
-                        ->where('tingkat', 'XI')
-                        ->where('mapel_id', $seni->id)
-                        ->delete();
-                }
+                $report[] = "StrukturKurikulum SENI tingkat X & XI: upsert " . ($jurusans->count() * 2) . " baris (baru: {$seniAdded})";
+            }
+
+            $sbCount = SeniBudaya::whereIn('kode', ['PADUS', 'MUSIK', 'RUPA', 'TARI', 'TEATER'])->count();
+            $report[] = "SeniBudaya bobot penilaian: set 0% presensi + 100% asesmen pada {$sbCount} cabang";
+            if ($commit && $sbCount > 0) {
+                SeniBudaya::whereIn('kode', ['PADUS', 'MUSIK', 'RUPA', 'TARI', 'TEATER'])
+                    ->update(['bobot_presensi' => 0, 'bobot_penilaian' => 100]);
             }
 
             // 4. Perbaikan PeriodeRapor

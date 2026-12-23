@@ -4,7 +4,8 @@
 	<meta charset="UTF-8">
 	<title>Rapor Pemerintah - {{ count($studentsData) === 1 ? ($studentsData[0]['siswa']->nama ?? 'Siswa') : 'Kumpulan Rapor' }}</title>
 	<style>
-		@page { margin: 100pt 36pt 36pt 36pt; }
+		/* Margin kertas standar dokumen: 2,54 cm (72pt) di semua sisi. Atas = 72pt kosong + 75pt ruang kop identitas yang digambar via page_script. */
+		@page { margin: 147pt 72pt 72pt 72pt; }
 		body { font-family: 'Times New Roman', Times, serif; font-size: 9.5pt; line-height: 1.4; color: #000; margin: 0; padding: 0; }
 		
 		.data-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 9pt; }
@@ -25,6 +26,10 @@
 
 @php
 	$headerMetas = [];
+	$ttdKepsekPath = public_path('images/ttd-kepala-sekolah.png');
+	$ttdKepsekDataUri = (is_file($ttdKepsekPath) && is_readable($ttdKepsekPath))
+		? 'data:image/png;base64,' . base64_encode(file_get_contents($ttdKepsekPath))
+		: null;
 @endphp
 <script type="text/php">
 if (isset($pdf)) {
@@ -176,7 +181,12 @@ if (isset($pdf)) {
 		<!-- D. Catatan Wali Kelas -->
 		<div style="font-weight: bold; margin-bottom: 5px; font-size: 9.5pt;">D. Catatan Wali Kelas</div>
 		<div class="catatan-box">
-			<div>{{ $catatan ?: 'Tingkatkan terus semangat belajar dan pertahankan prestasi yang telah diraih.' }}</div>
+			@php
+				$catatanText = trim((string) ($catatan ?? '')) !== ''
+					? trim((string) $catatan)
+					: app(\App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService::class)->generateFromStudentData($data);
+			@endphp
+			<div>{!! nl2br(e($catatanText)) !!}</div>
 			@if(!empty($prestasis) && $prestasis->isNotEmpty())
 				<div style="margin-top: 6px; border-top: 1px dashed #94a3b8; padding-top: 4px; font-size: 8.5pt;">
 					<strong>Prestasi / Penghargaan yang Diraih:</strong>
@@ -243,7 +253,14 @@ if (isset($pdf)) {
 			<tr>
 				<td colspan="2" style="text-align: center; vertical-align: top; padding-top: 22px;">
 					Mengetahui,<br>
-					Kepala Sekolah<br><br><br><br><br>
+					Kepala Sekolah<br>
+					@if($ttdKepsekDataUri)
+						<div style="margin: 4pt 0 2pt 0; text-align: center;">
+							<img src="{{ $ttdKepsekDataUri }}" alt="Tanda Tangan Kepala Sekolah" style="height: 46pt; width: auto; display: inline-block;">
+						</div>
+					@else
+						<br><br><br><br><br>
+					@endif
 					<strong>{{ $sekolah->kepala_sekolah_nama ?: ($sekolah->kepala_sekolah ?: '............................................') }}</strong>
 				</td>
 			</tr>
@@ -279,13 +296,18 @@ if (isset($pdf)) {
 			$fontSize = 9;
 			$color = [0, 0, 0];
 			$w = $canvas->get_width();
+			// Margin standar 2,54 cm (72pt) di semua sisi
+			$mTop = 72;
+			$mLeft = 72;
+			$contentW = $w - $mLeft - 72;
+			$xRight = $mLeft + 290;
 
 			$namaWords = preg_split('/\s+/', trim((string) $meta['nama'])) ?: ['-'];
 			$namaLines = [''];
 			foreach ($namaWords as $word) {
 				$idxLine = count($namaLines) - 1;
 				$candidate = $namaLines[$idxLine] === '' ? $word : $namaLines[$idxLine] . ' ' . $word;
-				if ($fontMetrics->get_text_width($candidate, $fontBold, $fontSize) <= 244 || $namaLines[$idxLine] === '') {
+				if ($fontMetrics->get_text_width($candidate, $fontBold, $fontSize) <= 215 || $namaLines[$idxLine] === '') {
 					$namaLines[$idxLine] = $candidate;
 				} elseif (count($namaLines) < 2) {
 					$namaLines[] = $word;
@@ -300,50 +322,50 @@ if (isset($pdf)) {
 			if ($isFirstPageOfStudent) {
 				$titleText = 'LAPORAN HASIL BELAJAR';
 				$titleW = $fontMetrics->get_text_width($titleText, $fontBold, 13.5);
-				$canvas->text(($w - $titleW) / 2, 26, $titleText, $fontBold, 13.5, $color);
-				$baseY = 54;
+				$canvas->text($mLeft + ($contentW - $titleW) / 2, $mTop, $titleText, $fontBold, 13.5, $color);
+				$baseY = $mTop + 28;
 			} else {
-				$baseY = 26;
+				$baseY = $mTop;
 			}
 
 			// Baris 1: Nama | Kelas
 			$y1 = $baseY;
-			$canvas->text(36, $y1, 'Nama', $fontBold, $fontSize, $color);
-			$canvas->text(92, $y1, ':', $fontBold, $fontSize, $color);
-			$canvas->text(100, $y1, $namaLines[0], $fontBold, $fontSize, $color);
+			$canvas->text($mLeft, $y1, 'Nama', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 56, $y1, ':', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 64, $y1, $namaLines[0], $fontBold, $fontSize, $color);
 			if (isset($namaLines[1])) {
-				$canvas->text(100, $y1 + 11, $namaLines[1], $fontBold, $fontSize, $color);
+				$canvas->text($mLeft + 64, $y1 + 11, $namaLines[1], $fontBold, $fontSize, $color);
 			}
-			$canvas->text(356, $y1, 'Kelas', $fontBold, $fontSize, $color);
-			$canvas->text(420, $y1, ':', $fontBold, $fontSize, $color);
-			$canvas->text(428, $y1, (string) $meta['kelas'], $fontBold, $fontSize, $color);
+			$canvas->text($xRight, $y1, 'Kelas', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 58, $y1, ':', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 65, $y1, (string) $meta['kelas'], $fontBold, $fontSize, $color);
 
 			// Baris 2: NIS/NISN | Fase
 			$y2 = $baseY + 14 + $extraY;
-			$canvas->text(36, $y2, 'NIS/NISN', $fontBold, $fontSize, $color);
-			$canvas->text(92, $y2, ':', $fontBold, $fontSize, $color);
-			$canvas->text(100, $y2, (string) $meta['nis_nisn'], $fontBold, $fontSize, $color);
-			$canvas->text(356, $y2, 'Fase', $fontBold, $fontSize, $color);
-			$canvas->text(420, $y2, ':', $fontBold, $fontSize, $color);
-			$canvas->text(428, $y2, (string) $meta['fase'], $fontBold, $fontSize, $color);
+			$canvas->text($mLeft, $y2, 'NIS/NISN', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 56, $y2, ':', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 64, $y2, (string) $meta['nis_nisn'], $fontBold, $fontSize, $color);
+			$canvas->text($xRight, $y2, 'Fase', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 58, $y2, ':', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 65, $y2, (string) $meta['fase'], $fontBold, $fontSize, $color);
 
 			// Baris 3: Sekolah | Semester
 			$y3 = $baseY + 28 + $extraY;
-			$canvas->text(36, $y3, 'Sekolah', $fontBold, $fontSize, $color);
-			$canvas->text(92, $y3, ':', $fontBold, $fontSize, $color);
-			$canvas->text(100, $y3, (string) $meta['sekolah'], $fontBold, $fontSize, $color);
-			$canvas->text(356, $y3, 'Semester', $fontBold, $fontSize, $color);
-			$canvas->text(420, $y3, ':', $fontBold, $fontSize, $color);
-			$canvas->text(428, $y3, (string) $meta['semester'], $fontBold, $fontSize, $color);
+			$canvas->text($mLeft, $y3, 'Sekolah', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 56, $y3, ':', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 64, $y3, (string) $meta['sekolah'], $fontBold, $fontSize, $color);
+			$canvas->text($xRight, $y3, 'Semester', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 58, $y3, ':', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 65, $y3, (string) $meta['semester'], $fontBold, $fontSize, $color);
 
 			// Baris 4: Alamat | Tahun Ajaran
 			$y4 = $baseY + 42 + $extraY;
-			$canvas->text(36, $y4, 'Alamat', $fontBold, $fontSize, $color);
-			$canvas->text(92, $y4, ':', $fontBold, $fontSize, $color);
-			$canvas->text(100, $y4, (string) $meta['alamat'], $fontBold, $fontSize, $color);
-			$canvas->text(356, $y4, 'Tahun Ajaran', $fontBold, $fontSize, $color);
-			$canvas->text(420, $y4, ':', $fontBold, $fontSize, $color);
-			$canvas->text(428, $y4, (string) $meta['tahun_ajaran'], $fontBold, $fontSize, $color);
+			$canvas->text($mLeft, $y4, 'Alamat', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 56, $y4, ':', $fontBold, $fontSize, $color);
+			$canvas->text($mLeft + 64, $y4, (string) $meta['alamat'], $fontBold, $fontSize, $color);
+			$canvas->text($xRight, $y4, 'Tahun Ajaran', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 58, $y4, ':', $fontBold, $fontSize, $color);
+			$canvas->text($xRight + 65, $y4, (string) $meta['tahun_ajaran'], $fontBold, $fontSize, $color);
 		});
 	}
 }
