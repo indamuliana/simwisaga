@@ -155,6 +155,7 @@ class ModuleRegistry
         'SeniBudaya'         => 'KURIKULUM',
         'Ekstrakurikuler'    => 'KURIKULUM',
         'Rapor'              => 'KURIKULUM',
+        'Pkl'                => 'KURIKULUM',
         'Akademik'           => 'KURIKULUM',
 
         'Kesiswaan'          => 'KESISWAAN',

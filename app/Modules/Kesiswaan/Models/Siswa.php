@@ -208,17 +208,27 @@ class Siswa extends Model implements Auditable
     }
 
     /**
-     * Scope query to find students who are currently or historically enrolled in the given rombel.
+     * Scope query to find students who are currently or historically enrolled in the given rombel(s).
      * Guarantees ledger & historical integrity across Nilai, Absensi, and Rapor modules.
      */
-    public function scopeInRombel($query, int $rombelId)
+    public function scopeInRombels($query, array $rombelIds)
     {
-        return $query->where(function ($q) use ($rombelId) {
-            $q->where($this->getTable().'.rombel_id', $rombelId)
-                ->orWhereHas('riwayatRombel', function ($rq) use ($rombelId) {
-                    $rq->where('rombel_id', $rombelId);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $rombelIds))));
+        if (empty($ids)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function ($q) use ($ids) {
+            $q->whereIn($this->getTable().'.rombel_id', $ids)
+                ->orWhereHas('riwayatRombel', function ($rq) use ($ids) {
+                    $rq->whereIn('rombel_id', $ids);
                 });
         });
+    }
+
+    public function scopeInRombel($query, int $rombelId)
+    {
+        return $this->scopeInRombels($query, [$rombelId]);
     }
 
     public function prestasis(): BelongsToMany

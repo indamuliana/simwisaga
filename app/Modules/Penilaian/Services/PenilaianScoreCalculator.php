@@ -617,12 +617,13 @@ class PenilaianScoreCalculator
         array $allSemTpScores,
         Collection $allSemTps,
         float $kkm,
-        ?PengaturanPenilaian $settings = null
+        ?PengaturanPenilaian $settings = null,
+        bool $flexiblePklSemester = false
     ): array {
-        $na1 = $block1['nilai_akhir'] ?? null;
-        $na2 = $block2['nilai_akhir'] ?? null;
+        $na1 = $block1['nilai_akhir'] ?? ($flexiblePklSemester ? $this->resolveFlexibleBlockScore($block1, $settings) : null);
+        $na2 = $block2['nilai_akhir'] ?? ($flexiblePklSemester ? $this->resolveFlexibleBlockScore($block2, $settings) : null);
 
-        if ($na1 === null || $na2 === null) {
+        if (! $flexiblePklSemester && ($na1 === null || $na2 === null)) {
             return [
                 'status' => 'belum_lengkap',
                 'nilai_akhir' => null,
@@ -633,9 +634,35 @@ class PenilaianScoreCalculator
             ];
         }
 
-        $naSemester = (float) round((((float) $na1) + ((float) $na2)) / 2, 0);
+        if ($na1 === null && $na2 === null) {
+            return [
+                'status' => 'belum_lengkap',
+                'nilai_akhir' => null,
+                'predikat' => 'Belum Lengkap',
+                'deskripsi' => '',
+                'deskripsi_tertinggi' => '',
+                'deskripsi_terendah' => '',
+            ];
+        }
+
+        $naSemester = ($na1 !== null && $na2 !== null)
+            ? (float) round((((float) $na1) + ((float) $na2)) / 2, 0)
+            : (float) round((float) ($na2 ?? $na1), 0);
         $predikat = $this->resolvePredikat($naSemester, $kkm, $settings);
         $narr = $this->generatePemerintahSemesterNarration($allSemTpScores, $allSemTps, $kkm);
+
+        if ($flexiblePklSemester && $narr['deskripsi_tertinggi'] === '' && $narr['deskripsi_terendah'] === '') {
+            $rawDesc = trim(rtrim((string) ($allSemTps->first()?->deskripsi ?? $allSemTps->first()?->deskripsi_tp ?? 'kompetensi mata pelajaran pada semester ini'), '.'));
+            $topic = lcfirst((string) preg_replace('/^(peserta didik|murid|siswa)\s+(diharapkan\s+)?(mampu\s+)?/iu', '', $rawDesc));
+            if ($topic === '') {
+                $topic = 'kompetensi mata pelajaran pada semester ini';
+            }
+            if ($naSemester >= $kkm) {
+                $narr['deskripsi_tertinggi'] = ($naSemester >= 90 ? 'Menunjukkan penguasaan yang sangat baik dalam ' : 'Menunjukkan penguasaan yang baik dalam ') . $topic . '.';
+            } else {
+                $narr['deskripsi_terendah'] = 'Perlu bimbingan dalam ' . $topic . '.';
+            }
+        }
 
         return [
             'status' => $naSemester < $kkm ? 'belum_kompeten' : 'kompeten',
@@ -645,5 +672,37 @@ class PenilaianScoreCalculator
             'deskripsi_tertinggi' => $narr['deskripsi_tertinggi'],
             'deskripsi_terendah' => $narr['deskripsi_terendah'],
         ];
+    }
+
+    /**
+     * Hitung skor blok proporsional saat mode PKL XII aktif (hanya bila Formatif/NH atau STS/SAS parsial).
+     */
+    protected function resolveFlexibleBlockScore(?array $block, ?PengaturanPenilaian $settings = null): ?float
+    {
+        if ($block === null) {
+            return null;
+        }
+        if ($block['nilai_akhir'] !== null) {
+            return (float) $block['nilai_akhir'];
+        }
+        if (($block['rata_tp'] ?? null) !== null) {
+            $cfg = $settings ?: $this->getSettings();
+            $pairs = [[(float) $block['rata_tp'], (float) ($cfg->bobot_tp ?? 50)]];
+            if (($block['nh'] ?? null) !== null) {
+                $pairs[] = [(float) $block['nh'], (float) ($cfg->bobot_nh ?? 20)];
+            }
+            if (($block['sts'] ?? null) !== null) {
+                $pairs[] = [(float) $block['sts'], (float) ($cfg->bobot_sts ?? 30)];
+            }
+            $totalWeight = array_sum(array_column($pairs, 1));
+            if ($totalWeight > 0) {
+                $weighted = array_sum(array_map(fn ($p) => $p[0] * $p[1], $pairs));
+                return round($weighted / $totalWeight, 2);
+            }
+        }
+        if (($block['sts'] ?? null) !== null && is_numeric($block['sts'])) {
+            return (float) $block['sts'];
+        }
+        return null;
     }
 }

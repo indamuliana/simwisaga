@@ -4,20 +4,40 @@
 	<meta charset="UTF-8">
 	<title>Rapor Pemerintah - {{ count($studentsData) === 1 ? ($studentsData[0]['siswa']->nama ?? 'Siswa') : 'Kumpulan Rapor' }}</title>
 	<style>
-		/* Margin kertas: 2 cm (56.69pt) di semua sisi. Atas = 56.69pt kosong + 75pt ruang kop identitas yang digambar via page_script. */
-		@page { margin: 131.69pt 56.69pt 56.69pt 56.69pt; }
+		/* Margin kertas: 2 cm (56.69pt) atas/kiri/kanan dan 2.4 cm (68pt) bawah agar tabel tidak terpotong di tepi bawah. Atas = 56.69pt kosong + 75pt ruang kop identitas via page_script. */
+		@page { margin: 131.69pt 56.69pt 68pt 56.69pt; }
 		body { font-family: 'Times New Roman', Times, serif; font-size: 9.5pt; line-height: 1.4; color: #000; margin: 0; padding: 0; }
 		
-		.data-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 9pt; }
+		.section-heading { font-weight: bold; margin-bottom: 5px; font-size: 9.5pt; page-break-after: avoid; break-after: avoid; }
+		.section-keep { page-break-inside: avoid; break-inside: avoid; }
+		.data-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 9pt; page-break-inside: auto; }
 		.data-table thead { display: table-header-group; }
-		.data-table tr { page-break-inside: avoid; }
+		.data-table tr { page-break-inside: avoid; break-inside: avoid; }
+		.data-table tr.group-header-row { page-break-after: avoid; break-after: avoid; }
 		.data-table th, .data-table td { border: 1px solid #000; padding: 5px 6px; }
 		.data-table th { background-color: #f1f5f9; text-align: center; font-weight: bold; }
 		
-		.catatan-box { border: 1px solid #000; padding: 10px; min-height: 45px; margin-bottom: 16px; font-size: 9pt; line-height: 1.4; }
+		.catatan-box { border: 1px solid #000; padding: 10px; min-height: 45px; margin-bottom: 14px; font-size: 9pt; line-height: 1.4; }
 		
 		.signature-table { width: 100%; margin-top: 25px; text-align: center; border-collapse: collapse; page-break-inside: avoid; font-size: 9pt; }
 		.signature-table td { vertical-align: top; }
+
+		.pkl-sheet.pkl-inline { margin-top: -75pt; font-size: 8.6pt; line-height: 1.25; }
+		.pkl-title-block { text-align: center; margin-bottom: 8px; }
+		.pkl-title-block .t1 { font-size: 11.5pt; font-weight: bold; letter-spacing: 0.3px; }
+		.pkl-title-block .t2 { font-size: 10pt; font-weight: bold; margin-top: 1px; }
+		.pkl-title-block .t3 { font-size: 8.8pt; margin-top: 1px; }
+		.pkl-meta-table { width: 100%; border-collapse: collapse; margin-bottom: 7px; font-size: 8.3pt; }
+		.pkl-meta-table td { padding: 1.2px 2px; vertical-align: top; }
+		.pkl-section-title { font-weight: bold; font-size: 8.8pt; margin: 7px 0 3px 0; }
+		.pkl-data-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 8pt; }
+		.pkl-data-table thead { display: table-header-group; }
+		.pkl-data-table tr { page-break-inside: avoid; }
+		.pkl-data-table th, .pkl-data-table td { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
+		.pkl-data-table th { background-color: #f1f5f9; text-align: center; font-weight: bold; }
+		.pkl-catatan-box { border: 1px solid #000; padding: 5px 7px; min-height: 26px; margin-bottom: 6px; font-size: 8pt; }
+		.pkl-signature-table { width: 100%; margin-top: 10px; text-align: center; border-collapse: collapse; page-break-inside: avoid; font-size: 8.3pt; }
+		.pkl-signature-table td { vertical-align: top; }
 
 		.page-break { page-break-after: always; }
 	</style>
@@ -48,8 +68,14 @@ if (isset($pdf)) {
 		$rekapAbsen = $data['rekapAbsen'];
 		$catatan = $data['catatan'];
 		$prestasis = $data['prestasis'] ?? collect();
+		$pklPlacements = $data['pklPlacements'] ?? collect();
 
 		$tingkat = $siswa->rombel?->tingkat ?? 'X';
+		$isKelasXii = strtoupper((string) $tingkat) === 'XII';
+		$secCounter = 1; // Mulai dari B setelah A. Nilai Akademik
+		$nextSectionLetter = function () use (&$secCounter) {
+			return chr(65 + $secCounter++);
+		};
 		$fase = in_array($tingkat, ['XI', 'XII']) ? 'F' : 'E';
 		$semRaw = strtolower((string) ($semester->semester ?? ''));
 		$semLabel = match ($semRaw) {
@@ -68,9 +94,16 @@ if (isset($pdf)) {
 			'semester' => (string) $semLabel,
 			'tahun_ajaran' => (string) ($semester->tahunAjaran?->nama ?? ($semester->tahun_ajaran->nama ?? '-')),
 		];
+		$attachPklSheets = !empty($includePkl) && ($isKelasXii || $pklPlacements->isNotEmpty());
+		$pklSheetsForStudent = $attachPklSheets
+			? ($pklPlacements->isNotEmpty()
+				? $pklPlacements->map(fn ($pl) => array_merge($data, ['placement' => $pl]))->all()
+				: [array_merge($data, ['placement' => null])])
+			: [];
+		$isLastStudent = $loop->last;
 	@endphp
 
-	<div class="{{ !$loop->last ? 'page-break' : '' }}">
+	<div class="{{ (!$isLastStudent || !empty($pklSheetsForStudent)) ? 'page-break' : '' }}">
 		<script type="text/php">
 		if (isset($pdf)) {
 			$GLOBALS['__rapor_pemerintah_page_map'][$pdf->get_page_number()] = {{ (int) $idx }};
@@ -94,7 +127,7 @@ if (isset($pdf)) {
 			<tbody>
 				@if($groupedAcademic->isNotEmpty())
 					@foreach($groupedAcademic as $namaKelompok => $items)
-						<tr style="background-color: #f8fafc;">
+						<tr class="group-header-row" style="background-color: #f8fafc;">
 							<td colspan="4" style="font-weight: bold; padding: 4px 6px; font-size: 9pt;">
 								{{ $namaKelompok }}
 							</td>
@@ -134,36 +167,71 @@ if (isset($pdf)) {
 			</tbody>
 		</table>
 
-		<!-- B. Ekstrakurikuler -->
-		<div style="font-weight: bold; margin-bottom: 5px; font-size: 9.5pt;">B. Ekstrakurikuler</div>
-		<table class="data-table">
-			<thead>
-				<tr>
-					<th width="6%">No</th>
-					<th width="44%">Kegiatan Ekstrakurikuler</th>
-					<th width="50%">Keterangan / Predikat</th>
-				</tr>
-			</thead>
-			<tbody>
-				@forelse($ekskuls as $idxEks => $ekskul)
+		@if($pklPlacements->isNotEmpty())
+			<!-- {{ $nextSectionLetter() }}. Praktik Kerja Lapangan -->
+			@php $pklHeadingLetter = chr(65 + $secCounter - 1); @endphp
+			<div class="section-keep">
+				<div class="section-heading">{{ $pklHeadingLetter }}. Praktik Kerja Lapangan</div>
+				<table class="data-table">
+				<thead>
 					<tr>
-						<td style="text-align: center;">{{ $idxEks + 1 }}</td>
-						<td>{{ $ekskul->ekstrakurikuler->nama ?? '-' }}</td>
-						<td>{{ $ekskul->nilai_huruf ? ($ekskul->deskripsi ? $ekskul->nilai_huruf . ' - ' . $ekskul->deskripsi : $ekskul->nilai_huruf) : ($ekskul->deskripsi ?? ($ekskul->predikat ?? ($ekskul->keterangan ?? 'Aktif Mengikuti'))) }}</td>
+						<th width="6%">No</th>
+						<th width="34%">Mitra DU/DI</th>
+						<th width="22%">Lokasi</th>
+						<th width="14%">Lamanya</th>
+						<th width="24%">Keterangan</th>
 					</tr>
-				@empty
-					<tr>
-						<td colspan="3" style="text-align: center; color: #94a3b8; font-style: italic; padding: 5px;">
-							-
-						</td>
-					</tr>
-				@endforelse
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					@foreach($pklPlacements as $idxPkl => $pklItem)
+						<tr>
+							<td style="text-align: center;">{{ $idxPkl + 1 }}</td>
+							<td>{{ $pklItem->dudi?->nama ?? '-' }}</td>
+							<td>{{ $pklItem->lokasi_dudi }}</td>
+							<td style="text-align: center;">{{ $pklItem->durasi_label }}</td>
+							<td>{{ $pklItem->nilaiAkhir?->predikat ? 'Predikat: ' . $pklItem->nilaiAkhir->predikat : ($pklItem->status === 'selesai' ? 'Selesai' : 'Aktif') }}</td>
+						</tr>
+					@endforeach
+				</tbody>
+			</table>
+			</div>
+		@endif
 
-		<!-- C. Ketidakhadiran -->
-		<div style="font-weight: bold; margin-bottom: 5px; font-size: 9.5pt;">C. Ketidakhadiran</div>
-		<table class="data-table" style="width: 50%;">
+		@if(!$isKelasXii)
+			<!-- Ekstrakurikuler (disembunyikan khusus Kelas XII) -->
+			<div class="{{ $ekskuls->count() <= 6 ? 'section-keep' : '' }}">
+				<div class="section-heading">{{ $nextSectionLetter() }}. Ekstrakurikuler</div>
+				<table class="data-table">
+				<thead>
+					<tr>
+						<th width="6%">No</th>
+						<th width="44%">Kegiatan Ekstrakurikuler</th>
+						<th width="50%">Keterangan / Predikat</th>
+					</tr>
+				</thead>
+				<tbody>
+					@forelse($ekskuls as $idxEks => $ekskul)
+						<tr>
+							<td style="text-align: center;">{{ $idxEks + 1 }}</td>
+							<td>{{ $ekskul->ekstrakurikuler->nama ?? '-' }}</td>
+							<td>{{ $ekskul->nilai_huruf ? ($ekskul->deskripsi ? $ekskul->nilai_huruf . ' - ' . $ekskul->deskripsi : $ekskul->nilai_huruf) : ($ekskul->deskripsi ?? ($ekskul->predikat ?? ($ekskul->keterangan ?? 'Aktif Mengikuti'))) }}</td>
+						</tr>
+					@empty
+						<tr>
+							<td colspan="3" style="text-align: center; color: #94a3b8; font-style: italic; padding: 5px;">
+								-
+							</td>
+						</tr>
+					@endforelse
+				</tbody>
+			</table>
+			</div>
+		@endif
+
+		<!-- Ketidakhadiran -->
+		<div class="section-keep">
+			<div class="section-heading">{{ $nextSectionLetter() }}. Ketidakhadiran</div>
+			<table class="data-table" style="width: 50%;">
 			<tr>
 				<td width="60%">Sakit (S)</td>
 				<td width="40%" style="text-align: center; font-weight: bold;">{{ $rekapAbsen['sakit'] }} hari</td>
@@ -177,10 +245,12 @@ if (isset($pdf)) {
 				<td style="text-align: center; font-weight: bold;">{{ $rekapAbsen['alpa'] }} hari</td>
 			</tr>
 		</table>
+		</div>
 
-		<!-- D. Catatan Wali Kelas -->
-		<div style="font-weight: bold; margin-bottom: 5px; font-size: 9.5pt;">D. Catatan Wali Kelas</div>
-		<div class="catatan-box">
+		{{-- Catatan Wali Kelas --}}
+		<div class="section-keep">
+			<div class="section-heading">{{ $nextSectionLetter() }}. Catatan Wali Kelas</div>
+			<div class="catatan-box">
 			@php
 				$catatanText = trim((string) ($catatan ?? '')) !== ''
 					? trim((string) $catatan)
@@ -200,11 +270,13 @@ if (isset($pdf)) {
 				</div>
 			@endif
 		</div>
+		</div>
 
-		<!-- E. Keputusan Akhir Tahun (Khusus Semester Genap) -->
+		<!-- Keputusan Akhir Tahun (Khusus Semester Genap) -->
 		@if(isset($semester) && strtolower($semester->semester) === 'genap')
-		<div style="font-weight: bold; margin-bottom: 5px; font-size: 9.5pt;">E. Keputusan Akhir Tahun Ajaran</div>
-		<div class="catatan-box" style="margin-bottom: 16px;">
+		<div class="section-keep">
+		<div class="section-heading">{{ $nextSectionLetter() }}. Keputusan Akhir Tahun Ajaran</div>
+		<div class="catatan-box" style="margin-bottom: 14px;">
 			@php
 				$riwayat = $siswa->riwayatAkademiks?->first();
 				$statusKeputusan = $riwayat?->status_keputusan;
@@ -233,6 +305,7 @@ if (isset($pdf)) {
 					@endif
 				</p>
 			@endif
+		</div>
 		</div>
 		@endif
 
@@ -266,6 +339,14 @@ if (isset($pdf)) {
 			</tr>
 		</table>
 	</div>
+	@foreach($pklSheetsForStudent as $pklSheet)
+		@include('rapor::pdf._pkl-sheet', [
+			'sheet' => $pklSheet,
+			'ttdKepsekDataUri' => $ttdKepsekDataUri,
+			'inlineInPemerintah' => true,
+			'hasPageBreak' => (!$isLastStudent || !$loop->last),
+		])
+	@endforeach
 @endforeach
 
 @php
@@ -288,7 +369,7 @@ if (isset($pdf)) {
 				}
 			}
 
-			$meta = $headerMetas[$activeIdx] ?? null;
+			$meta = $activeIdx !== null ? ($headerMetas[$activeIdx] ?? null) : null;
 			if (!$meta) {
 				return;
 			}

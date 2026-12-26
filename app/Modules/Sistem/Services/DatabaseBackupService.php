@@ -36,6 +36,10 @@ class DatabaseBackupService
             'periode_rapors', 'catatan_wali_kelas', 'ekskul_rapors', 'absensi_rapors',
             'kenaikan_kelass', 'rapor_cetak_logs'
         ],
+        'PKL' => [
+            'pkl_periodes', 'pkl_dudis', 'pkl_tps', 'pkl_penempatans',
+            'nilai_pkl_tps', 'nilai_pkl_sidangs', 'nilai_pkl_akhirs'
+        ],
         'Absensi' => [
             'absensi_harians', 'absensi_mapels'
         ],

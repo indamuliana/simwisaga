@@ -18,6 +18,8 @@ use App\Modules\Penilaian\Models\PengaturanPenilaian;
 use App\Modules\Penilaian\Models\TujuanPembelajaran;
 use App\Modules\Penilaian\Services\MapelPilihanScoreService;
 use App\Modules\Penilaian\Services\PenilaianScoreCalculator;
+use App\Modules\Pkl\Models\PklPenempatan;
+use App\Modules\Pkl\Services\PklScoreService;
 use App\Modules\Rapor\Models\CatatanWaliKelas;
 use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\SeniBudaya\Models\SeniBudayaTp;
@@ -190,6 +192,18 @@ class RaporScoreService
                     ->groupBy('mapel_id')
                     ->map(fn ($group) => $group->first());
             }
+        }
+
+        // 11. Preload Penempatan & Nilai PKL Semester
+        $pklGrouped = PklPenempatan::with(['periode', 'dudi', 'pembimbing', 'nilaiTps.tp', 'nilaiSidang', 'nilaiAkhir'])
+            ->whereIn('siswa_id', $siswaIds)
+            ->where('semester_id', $semester->id)
+            ->orderBy('tanggal_mulai')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('siswa_id');
+        foreach ($siswaIds as $sId) {
+            $this->cohortCache['pkl'][$sId] = $pklGrouped->get($sId, collect())->values();
         }
     }
 
@@ -899,9 +913,12 @@ class RaporScoreService
                     $nh1 = $nh1Rec && $nh1Rec->nilai !== null ? (float) $nh1Rec->nilai : null;
                     $nh2 = $nh2Rec && $nh2Rec->nilai !== null ? (float) $nh2Rec->nilai : null;
 
+                    $isXiiGanjilPkl = strtoupper(trim((string) ($rombel?->tingkat ?? ''))) === 'XII'
+                        && ! $isGenap
+                        && ! str_starts_with(strtoupper((string) $mapel->kode), 'KK');
                     $resB1 = $calc->calculate9MBlock($tpScores, $nh1, $stsVal, $kkm, $tpsB1, null, $settings, true);
                     $resB2 = $calc->calculate9MBlock($tpScores, $nh2, $sasVal, $kkm, $tpsB2, null, $settings, true);
-                    $resSem = $calc->calculatePemerintahSemester($resB1, $resB2, $tpScores, $allPmTps, $kkm, $settings);
+                    $resSem = $calc->calculatePemerintahSemester($resB1, $resB2, $tpScores, $allPmTps, $kkm, $settings, $isXiiGanjilPkl);
 
                     $nilaiAkhir = $resSem['nilai_akhir'];
                     $predikat = $resSem['predikat'];
@@ -1053,9 +1070,31 @@ class RaporScoreService
             $rows->push($mRow);
         }
 
+        // Integrasi Praktik Kerja Lapangan (Masuk ke B. Muatan Kejuruan di Rapor Pemerintah)
+        $pklRow = app(PklScoreService::class)->getStudentRecordForPemerintah(
+            $siswa,
+            $semester,
+            $this->cohortCache['pkl'][$siswa->id] ?? null
+        );
+        if ($pklRow) {
+            $rows->push($pklRow);
+        }
+
         return $rows->sortBy(function ($row) {
             return sprintf('%04d-%04d', $row->kelompok_urutan, $row->mapel_urutan);
         })->values();
+    }
+
+    /**
+     * Ambil daftar penempatan PKL lengkap siswa pada semester terkait (cohort-aware).
+     */
+    public function getPklPlacementsForSiswa(int $siswaId, int $semesterId): Collection
+    {
+        return app(PklScoreService::class)->getStudentPklPlacements(
+            $siswaId,
+            $semesterId,
+            $this->cohortCache['pkl'][$siswaId] ?? null
+        );
     }
 
     /**

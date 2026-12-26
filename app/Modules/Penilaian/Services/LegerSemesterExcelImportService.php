@@ -68,7 +68,7 @@ class LegerSemesterExcelImportService
         $this->anomalies = [];
         $this->stats = [
             'commit' => $commit,
-            'students_matched' => ['X' => 0, 'XI' => 0],
+            'students_matched' => ['X' => 0, 'XI' => 0, 'XII' => 0],
             'students_skipped_inactive' => [],
             'students_not_found' => [],
             'tps_upserted' => 0,
@@ -93,8 +93,8 @@ class LegerSemesterExcelImportService
         $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
         if ($ext === 'csv') {
             $tingkat = strtoupper(trim((string) $csvTingkat));
-            if (! in_array($tingkat, ['X', 'XI'], true)) {
-                throw new \InvalidArgumentException('Parameter tingkat (X atau XI) wajib diisi untuk impor file CSV.');
+            if (! in_array($tingkat, ['X', 'XI', 'XII'], true)) {
+                throw new \InvalidArgumentException('Parameter tingkat (X, XI, atau XII) wajib diisi untuk impor file CSV.');
             }
             $tps9m1 = [$tingkat => []];
             $tps9m2 = [$tingkat => []];
@@ -231,6 +231,10 @@ class LegerSemesterExcelImportService
                         $stsData = $this->extractPeriodScores($rawVals['sts'], "Kelas {$tingkat}", $rowNum, $nis, $block['header'], false);
                         $sasData = $this->extractPeriodScores($rawVals['sas'], "Kelas {$tingkat}", $rowNum, $nis, $block['header'], true);
 
+                        if ($tingkat === 'XII') {
+                            $stsData = $this->equalizeMissing9m1From9m2($stsData, $sasData);
+                        }
+
                         if ($sasData['is_placeholder']) {
                             $keyPh = "{$tingkat}:{$block['header']}";
                             $this->stats['placeholder_sas_skipped'][$keyPh] = ($this->stats['placeholder_sas_skipped'][$keyPh] ?? 0) + 1;
@@ -264,7 +268,7 @@ class LegerSemesterExcelImportService
                                 'sts' => $stsData,
                                 'sas' => $sasData,
                             ];
-                        } elseif ($resolved['type'] === 'senbud') {
+                        } elseif ($resolved['type'] === 'senbud' && $tingkat !== 'XII') {
                             $senbudRows[$siswa->id] = [
                                 'siswa' => $siswa,
                                 'tingkat' => $tingkat,
@@ -290,8 +294,11 @@ class LegerSemesterExcelImportService
                                 if (! $mp || ! $mp->is_active) {
                                     continue;
                                 }
+                                if ($tingkat === 'XII' && str_starts_with(strtoupper((string) $mp->kode), 'BKR-')) {
+                                    continue;
+                                }
                                 $mapilBuckets[$mp->id]['mapil'] = $mp;
-                                $mapilBuckets[$mp->id]['tingkat'] = 'XI';
+                                $mapilBuckets[$mp->id]['tingkat'] = $tingkat;
                                 $mapilBuckets[$mp->id]['students'][$siswa->id] = [
                                     'siswa' => $siswa,
                                     'sts' => $stsData,
@@ -301,7 +308,7 @@ class LegerSemesterExcelImportService
                         }
                     }
 
-                    if ($onlyMode === 'all') {
+                    if ($onlyMode === 'all' && $tingkat !== 'XII') {
                         foreach ($sRow['upd_sas'] as $updSlot) {
                             if ($updSlot['nama'] === '') {
                                 continue;
@@ -562,9 +569,12 @@ class LegerSemesterExcelImportService
                     }
 
                     // Hitung & simpan NilaiAkhir
+                    $isXiiPkl = $tingkat === 'XII'
+                        && ! str_contains(strtolower((string) $semester->semester), 'genap')
+                        && ! str_starts_with(strtoupper((string) $kode), 'KK');
                     $resB1 = $this->calculator->calculate9MBlock($tpScores, $nh1, $stsVal, $kkm, $tpModels1, null, $settings, true);
                     $resB2 = $this->calculator->calculate9MBlock($tpScores, $nh2, $sasVal, $kkm, $tpModels2, null, $settings, true);
-                    $resSem = $this->calculator->calculatePemerintahSemester($resB1, $resB2, $tpScores, $allTpModels, $kkm, $settings);
+                    $resSem = $this->calculator->calculatePemerintahSemester($resB1, $resB2, $tpScores, $allTpModels, $kkm, $settings, $isXiiPkl);
 
                     if ($resSem['nilai_akhir'] !== null) {
                         $computedSemCount++;
@@ -1493,14 +1503,14 @@ class LegerSemesterExcelImportService
                 }
             }
 
-            if (count($fmtStarts) >= 2 && count($sumStarts) >= 2 && ! empty($stsCols) && ! empty($sasCols)) {
+            if (count($fmtStarts) >= 2 && count($sumStarts) >= 2 && ! empty($sasCols)) {
                 $blocks[] = [
                     'id' => count($blocks),
                     'header' => $header,
                     'sts' => [
                         'fmt_cols' => range($fmtStarts[0], $fmtStarts[0] + 3),
                         'ah_cols' => range($sumStarts[0], $sumStarts[0] + 1),
-                        'exam_col' => $stsCols[0],
+                        'exam_col' => $stsCols[0] ?? null,
                     ],
                     'sas' => [
                         'fmt_cols' => range($fmtStarts[1], $fmtStarts[1] + 3),
@@ -1544,7 +1554,7 @@ class LegerSemesterExcelImportService
                     'sts' => [
                         'fmt' => array_map(fn ($c) => $r[$c] ?? null, $block['sts']['fmt_cols']),
                         'ah' => array_map(fn ($c) => $r[$c] ?? null, $block['sts']['ah_cols']),
-                        'exam' => $r[$block['sts']['exam_col']] ?? null,
+                        'exam' => $block['sts']['exam_col'] !== null ? ($r[$block['sts']['exam_col']] ?? null) : null,
                     ],
                     'sas' => [
                         'fmt' => array_map(fn ($c) => $r[$c] ?? null, $block['sas']['fmt_cols']),
@@ -1627,13 +1637,16 @@ class LegerSemesterExcelImportService
             return ['type' => 'mapel', 'kode' => 'IPAS'];
         }
         if (str_contains($h, 'KREATIVITAS') || str_contains($h, '(KIK)')) {
-            return $tingkat === 'XI' ? ['type' => 'mapel', 'kode' => 'KIK'] : null;
+            return in_array($tingkat, ['XI', 'XII'], true) ? ['type' => 'mapel', 'kode' => 'KIK'] : null;
         }
         if (str_contains($h, 'DASAR PROGRAM KEAHLIAN')) {
             $map = ['PPLG' => 'DPKR', 'TJKT' => 'DPKT', 'PMN' => 'DPKP', 'HTL' => 'DPKH'];
             return isset($map[$jurusanKode]) ? ['type' => 'mapel', 'kode' => $map[$jurusanKode]] : null;
         }
         if (str_contains($h, 'KONSENTRASI KEAHLIAN')) {
+            if ($tingkat === 'XII') {
+                return null;
+            }
             $map = ['PPLG' => 'KKPP', 'PMN' => 'KKPMN', 'HTL' => 'KKHT'];
             return isset($map[$jurusanKode]) ? ['type' => 'mapel', 'kode' => $map[$jurusanKode]] : null;
         }
@@ -1644,7 +1657,7 @@ class LegerSemesterExcelImportService
             return $tingkat === 'X' ? ['type' => 'mapil_kka'] : null;
         }
         if (str_contains($h, 'MAPEL PILIHAN')) {
-            return $tingkat === 'XI' ? ['type' => 'mapil_xi'] : null;
+            return in_array($tingkat, ['XI', 'XII'], true) ? ['type' => 'mapil_xi'] : null;
         }
 
         return null;
@@ -1706,6 +1719,35 @@ class LegerSemesterExcelImportService
             return null;
         }
         return round($num, 2);
+    }
+
+    /**
+     * Lengkapi komponen 9M1 yang kosong dari 9M2 (khusus XII Ganjil periode PKL);
+     * nilai 9M1 asli guru tetap dipertahankan.
+     */
+    protected function equalizeMissing9m1From9m2(array $stsData, array $sasData): array
+    {
+        if (! empty($sasData['is_placeholder'])) {
+            return $stsData;
+        }
+
+        if ($stsData['exam'] === null && $sasData['exam'] !== null) {
+            $stsData['exam'] = $sasData['exam'];
+        }
+
+        $hasFmt1 = ! empty(array_filter($stsData['formatifs'] ?? [], fn ($v) => $v !== null));
+        $hasFmt2 = ! empty(array_filter($sasData['formatifs'] ?? [], fn ($v) => $v !== null));
+        if (! $hasFmt1 && $hasFmt2) {
+            $stsData['formatifs'] = $sasData['formatifs'];
+        }
+
+        $hasAh1 = ! empty(array_filter($stsData['ahs'] ?? [], fn ($v) => $v !== null));
+        $hasAh2 = ! empty(array_filter($sasData['ahs'] ?? [], fn ($v) => $v !== null));
+        if (! $hasAh1 && $hasAh2) {
+            $stsData['ahs'] = $sasData['ahs'];
+        }
+
+        return $stsData;
     }
 
     protected function lookupTps(array $map, string $kode, string $jurusanKode): array

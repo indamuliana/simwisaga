@@ -407,6 +407,9 @@ class CatatanWaliKelasGeneratorService
         if ($lower === 'pendidikan agama islam dan budi pekerti') {
             return 'PAI';
         }
+        if (str_contains($lower, 'praktik kerja lapangan')) {
+            return 'PKL';
+        }
         if (str_contains($lower, 'jasmani') && str_contains($lower, 'olahraga')) {
             return 'PJOK';
         }
