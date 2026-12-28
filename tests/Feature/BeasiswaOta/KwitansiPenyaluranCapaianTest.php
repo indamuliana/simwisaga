@@ -867,4 +867,121 @@ class KwitansiPenyaluranCapaianTest extends TestCase
         $this->assertStringNotContainsString('Data Donasi Masuk', $htmlIns);
         $this->assertStringNotContainsString('TOTAL DONASI MASUK:', $htmlIns);
     }
+
+    public function test_rincian_penyaluran_allows_page_break_and_repeats_table_header(): void
+    {
+        $siswa = $this->createSiswa('Siswa Multi Halaman', $this->rombelXI);
+        $kelompok = Kelompok::create([
+            'kode_kelompok' => 'KLP-MULTI-PAGE',
+            'nama_kelompok' => 'Kelompok Multi Halaman',
+            'target_nominal' => 2000000,
+            'is_aktif' => true,
+        ]);
+
+        // 28 donatur agar Data Donasi Masuk mendorong Rincian Penyaluran benar-benar terpotong di tengah ke halaman 2
+        for ($d = 1; $d <= 28; $d++) {
+            $donatur = Donatur::create([
+                'nama' => "Donatur Multi {$d}",
+                'tipe' => 'rutin',
+                'is_aktif' => true,
+            ]);
+            KelompokAnggota::create([
+                'kelompok_id' => $kelompok->id,
+                'donatur_id' => $donatur->id,
+                'nominal_komitmen' => 50000,
+            ]);
+            DonasiMasuk::create([
+                'donatur_id' => $donatur->id,
+                'kelompok_id' => $kelompok->id,
+                'tahun_ajaran_id' => $this->ta2026->id,
+                'tipe_donatur' => 'rutin',
+                'tanggal_donasi' => '2026-07-10',
+                'nominal' => 300000,
+                'periode_bulan' => ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'],
+                'jumlah_bulan' => 6,
+            ]);
+        }
+
+        $alokasi = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-MULTI-PAGE',
+            'tipe_alokasi' => 'rutin_semester',
+            'kelompok_id' => $kelompok->id,
+            'siswa_id' => $siswa->id,
+            'semester_id' => $this->semGanjil2026->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tanggal_alokasi' => '2026-12-28',
+            'total_nominal' => 2000000,
+        ]);
+
+        // 6 bulan SPP + 6 bulan Asrama + 1 Cicilan DSP (+ baris ekstra agar pasti melintasi batas halaman)
+        foreach (['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'] as $bulan) {
+            AlokasiDetail::create([
+                'alokasi_id' => $alokasi->id,
+                'jenis_komponen' => 'spp',
+                'nama_komponen' => 'SPP Bulanan',
+                'bulan' => $bulan,
+                'tahun' => 2026,
+                'nominal' => 200000,
+            ]);
+        }
+        foreach (['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'] as $bulan) {
+            AlokasiDetail::create([
+                'alokasi_id' => $alokasi->id,
+                'jenis_komponen' => 'asrama',
+                'nama_komponen' => 'Asrama Bulanan',
+                'bulan' => $bulan,
+                'tahun' => 2026,
+                'nominal' => 100000,
+            ]);
+        }
+        AlokasiDetail::create([
+            'alokasi_id' => $alokasi->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => 2026,
+            'nominal' => 200000,
+        ]);
+
+        $html = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasi->load('details'),
+            'terbilang' => OtaDocumentService::terbilang(2000000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 28 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasi->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+        ])->render();
+
+        $this->assertMatchesRegularExpression('/\.content-table\s*\{[^}]*page-break-inside:\s*auto;/s', $html);
+        $this->assertMatchesRegularExpression('/\.content-table\s+thead\s*\{[^}]*display:\s*table-header-group;/s', $html);
+        $this->assertMatchesRegularExpression('/\.section-title\s*\{[^}]*page-break-after:\s*avoid;/s', $html);
+        $this->assertMatchesRegularExpression('/\.capaian-table\s*\{[^}]*page-break-inside:\s*avoid;/s', $html);
+
+        $pdf = OtaDocumentService::createKwitansiPenyaluranPdf($alokasi);
+        $domPdf = $pdf->getDomPDF();
+        $domPdf->render();
+
+        $pageCount = $domPdf->getCanvas()->get_page_count();
+        $this->assertGreaterThanOrEqual(2, $pageCount);
+
+        // Pastikan header tabel (Komponen) benar-benar berulang di output PDF (lebih dari 1 kemunculan di stream halaman)
+        $rawPdf = $domPdf->output();
+        $headerOccurrences = 0;
+        if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $rawPdf, $matches)) {
+            foreach ($matches[1] as $stream) {
+                $decoded = @gzuncompress($stream);
+                $content = $decoded !== false ? $decoded : $stream;
+                $headerOccurrences += substr_count($content, '(KOMPONEN)');
+            }
+        }
+        $this->assertGreaterThanOrEqual(
+            2,
+            $headerOccurrences,
+            "Header tabel KOMPONEN harus berulang di halaman lanjutan (terdeteksi {$headerOccurrences} kali pada {$pageCount} halaman)."
+        );
+    }
 }

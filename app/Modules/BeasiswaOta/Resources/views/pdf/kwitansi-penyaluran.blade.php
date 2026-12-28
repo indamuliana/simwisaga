@@ -84,7 +84,7 @@
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 10px;
-            page-break-inside: avoid;
+            page-break-inside: auto;
         }
         .content-table thead {
             display: table-header-group;
@@ -97,8 +97,8 @@
             padding: 5px 8px;
             font-size: 8.5pt;
         }
-        .donasi-table {
-            page-break-inside: auto;
+        .capaian-table {
+            page-break-inside: avoid;
         }
         .donasi-table th, .donasi-table td {
             padding: 4px 7px;
@@ -111,6 +111,7 @@
             letter-spacing: 0.3px;
             color: #0f172a;
             margin-bottom: 4px;
+            page-break-after: avoid;
         }
         .content-table th {
             background-color: #f1f5f9;
