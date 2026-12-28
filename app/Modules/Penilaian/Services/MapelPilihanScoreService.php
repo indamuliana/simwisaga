@@ -317,18 +317,21 @@ class MapelPilihanScoreService
     /**
      * Mengambil seluruh data nilai Mapel Pilihan untuk satu siswa pada Rapor Pemerintah (Semester)
      */
-    public function getStudentRecordsForPemerintah(Siswa $siswa, Semester $semester): Collection
+    public function getStudentRecordsForPemerintah(Siswa $siswa, Semester $semester, ?array $preloaded = null): Collection
     {
-        $taId = $semester->tahun_ajaran_id;
-
-        $anggotas = MapelPilihanAnggota::with('mapelPilihan')
-            ->where('siswa_id', $siswa->id)
-            ->where('status', 'aktif')
-            ->where(function ($q) use ($taId) {
-                $q->where('tahun_ajaran_id', $taId)
-                  ->orWhereNull('tahun_ajaran_id');
-            })
-            ->get();
+        if ($preloaded !== null) {
+            $anggotas = $preloaded['anggotas']->get($siswa->id, collect());
+        } else {
+            $taId = $semester->tahun_ajaran_id;
+            $anggotas = MapelPilihanAnggota::with('mapelPilihan')
+                ->where('siswa_id', $siswa->id)
+                ->where('status', 'aktif')
+                ->where(function ($q) use ($taId) {
+                    $q->where('tahun_ajaran_id', $taId)
+                      ->orWhereNull('tahun_ajaran_id');
+                })
+                ->get();
+        }
 
         if ($anggotas->isEmpty()) {
             return collect();
@@ -347,24 +350,43 @@ class MapelPilihanScoreService
             }
 
             $kkm = (float) ($mapil->kkm_default ?? 75);
+            $pairKey = "{$siswa->id}_{$mapil->id}";
 
-            $na = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $mapil->id)
-                ->where('siswa_id', $siswa->id)
-                ->where('semester_id', $semester->id)
-                ->first();
+            if ($preloaded !== null) {
+                $na = $preloaded['akhirs']->get($pairKey);
+                $allTps = $preloaded['tps']->get($mapil->id, collect());
+                $formatifs = $preloaded['formatifs']->get($pairKey, collect());
+                $sumatifRecord = $preloaded['sumatifs']->get($pairKey);
+                $nhRecords = $preloaded['harians']->get($pairKey, collect())->keyBy('target_periode');
+            } else {
+                $na = NilaiMapelPilihanAkhir::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswa->id)
+                    ->where('semester_id', $semester->id)
+                    ->first();
 
-            $allTps = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
-                ->where('semester_id', $semester->id)
-                ->orderBy('urutan')
-                ->get();
+                $allTps = MapelPilihanTp::where('mapel_pilihan_id', $mapil->id)
+                    ->where('semester_id', $semester->id)
+                    ->orderBy('urutan')
+                    ->get();
+
+                $formatifs = NilaiMapelPilihanFormatif::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswa->id)
+                    ->where('semester_id', $semester->id)
+                    ->get();
+
+                $sumatifRecord = NilaiMapelPilihanSumatif::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswa->id)
+                    ->where('semester_id', $semester->id)
+                    ->first();
+
+                $nhRecords = NilaiMapelPilihanHarian::where('mapel_pilihan_id', $mapil->id)
+                    ->where('siswa_id', $siswa->id)
+                    ->get()
+                    ->keyBy('target_periode');
+            }
 
             $tpsBlock1 = $allTps->filter(fn ($tp) => ($tp->target_periode === $b1Key) || empty($tp->target_periode))->values();
             $tpsBlock2 = $allTps->filter(fn ($tp) => $tp->target_periode === $b2Key)->values();
-
-            $formatifs = NilaiMapelPilihanFormatif::where('mapel_pilihan_id', $mapil->id)
-                ->where('siswa_id', $siswa->id)
-                ->where('semester_id', $semester->id)
-                ->get();
 
             $tpScoresMap = [];
             foreach ($formatifs as $f) {
@@ -381,20 +403,11 @@ class MapelPilihanScoreService
                 }
             }
 
-            $sumatifRecord = NilaiMapelPilihanSumatif::where('mapel_pilihan_id', $mapil->id)
-                ->where('siswa_id', $siswa->id)
-                ->where('semester_id', $semester->id)
-                ->first();
-
             $sum1 = $sumatifRecord ? ($isGenap ? $sumatifRecord->sts_2 : $sumatifRecord->sts_1) : null;
             $sum2 = $sumatifRecord ? ($isGenap ? $sumatifRecord->sat : $sumatifRecord->sas) : null;
             $sum1Val = ($sum1 !== null && is_numeric($sum1)) ? (float) $sum1 : null;
             $sum2Val = ($sum2 !== null && is_numeric($sum2)) ? (float) $sum2 : null;
 
-            $nhRecords = NilaiMapelPilihanHarian::where('mapel_pilihan_id', $mapil->id)
-                ->where('siswa_id', $siswa->id)
-                ->get()
-                ->keyBy('target_periode');
             $nh1 = $nhRecords->get($b1Key)?->nilai;
             $nh2 = $nhRecords->get($b2Key)?->nilai;
             $nh1Val = ($nh1 !== null && is_numeric($nh1)) ? (float) $nh1 : null;

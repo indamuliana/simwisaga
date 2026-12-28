@@ -6,8 +6,8 @@ use App\Modules\Akademik\Models\Rayon;
 use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Support\AcademicContext;
-use App\Modules\Kepegawaian\Models\Pegawai;
 use App\Modules\Kesiswaan\Models\Siswa;
+use App\Modules\Rapor\Livewire\Concerns\InteractsWithRaporScope;
 use App\Modules\Rapor\Services\RaporScoreService;
 use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\Sistem\Models\PeriodeRapor;
@@ -18,6 +18,7 @@ use Livewire\Component;
 
 class RaporWikramaIndex extends Component
 {
+    use InteractsWithRaporScope;
     #[Url]
     public string $filterScope = 'rombel'; // 'rombel' atau 'rayon'
 
@@ -46,8 +47,7 @@ class RaporWikramaIndex extends Component
         $currentSem = AcademicContext::currentSemester();
         $semName = $currentSem ? (str_contains(strtolower($currentSem->semester), 'genap') ? 'genap' : 'ganjil') : 'ganjil';
 
-        $user = auth()->user();
-        $this->canSelectAll = $user && ($user->isSuperAdmin() || $user->hasRole('Super Admin') || $user->hasRole('Admin') || $user->hasRole('Kurikulum') || $user->hasRole('Kepala Sekolah') || $user->hasRole('Operator'));
+        $this->canSelectAll = $this->resolveCanSelectAll();
 
         // Load Periode Rapor 9M
         if ($activeTa) {
@@ -103,56 +103,6 @@ class RaporWikramaIndex extends Component
             ->get();
     }
 
-    public function getAvailableRombelsProperty()
-    {
-        $activeTa = AcademicContext::currentTahunAjaran();
-        if (!$activeTa) return collect();
-
-        if ($this->canSelectAll) {
-            return Rombel::where('tahun_ajaran_id', $activeTa->id)
-                ->orderBy('tingkat')
-                ->orderBy('nama')
-                ->get();
-        }
-
-        $user = auth()->user();
-        $authIds = array_filter([$user?->id, $user?->pegawai?->id]);
-        if (!empty($authIds)) {
-            $myRombels = Rombel::whereIn('wali_kelas_id', $authIds)
-                ->where('tahun_ajaran_id', $activeTa->id)
-                ->orderBy('tingkat')
-                ->orderBy('nama')
-                ->get();
-
-            if ($myRombels->isNotEmpty()) {
-                return $myRombels;
-            }
-        }
-
-        return Rombel::where('tahun_ajaran_id', $activeTa->id)
-            ->orderBy('tingkat')
-            ->orderBy('nama')
-            ->get();
-    }
-
-    public function getAvailableRayonsProperty()
-    {
-        if ($this->canSelectAll) {
-            return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
-        }
-
-        $user = auth()->user();
-        $authIds = array_filter([$user?->id, $user?->pegawai?->id]);
-        if (!empty($authIds)) {
-            $myRayons = Rayon::with('pembimbing.pegawai')->whereIn('pembimbing_id', $authIds)->orderBy('nama')->get();
-            if ($myRayons->isNotEmpty()) {
-                return $myRayons;
-            }
-        }
-
-        return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
-    }
-
     public function getSelectedPeriodeModelProperty(): ?PeriodeRapor
     {
         return $this->selectedPeriodeId ? PeriodeRapor::find($this->selectedPeriodeId) : null;
@@ -164,40 +114,6 @@ class RaporWikramaIndex extends Component
         $semester = AcademicContext::currentSemester();
         $targetKey = $service->resolveTargetPeriodKey($this->selectedPeriodeModel, $semester);
         return $service->getPeriodMeta($targetKey);
-    }
-
-    public function getSiswasProperty()
-    {
-        $activeTa = AcademicContext::currentTahunAjaran();
-        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai'])
-            ->where('is_active', true)
-            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
-
-        if ($this->filterScope === 'rayon') {
-            if (!$this->selectedRayonId) {
-                return collect();
-            }
-            $query->where('rayon_id', $this->selectedRayonId);
-            if ($activeTa) {
-                $query->whereHas('rombel', fn ($rq) => $rq->where('tahun_ajaran_id', $activeTa->id));
-            }
-        } else {
-            if (!$this->selectedRombelId) {
-                return collect();
-            }
-            $query->inRombel((int) $this->selectedRombelId);
-        }
-
-        if (!empty(trim($this->search))) {
-            $term = '%' . trim($this->search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->where('nama', 'like', $term)
-                    ->orWhere('nisn', 'like', $term)
-                    ->orWhere('nipd', 'like', $term);
-            });
-        }
-
-        return $query->orderBy('nama')->get();
     }
 
     public function getSeniBudayaMapProperty()

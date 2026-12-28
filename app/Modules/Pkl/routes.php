@@ -12,6 +12,22 @@ Route::middleware('can:pkl.lihat')->prefix('pkl')->name('pkl.')->group(function 
     Route::redirect('/', '/pkl/penempatan')->name('index');
     Route::get('/master', PklMasterIndex::class)->name('master');
     Route::get('/penempatan', PklPenempatanIndex::class)->name('penempatan');
+    Route::get('/penempatan/export-csv', function () {
+        $semesterId = request('semester_id');
+        $jurusanId = request('jurusan_id') ? (int) request('jurusan_id') : null;
+        $search = (string) request('search', '');
+        $semester = $semesterId ? Semester::findOrFail($semesterId) : Semester::where('is_active', true)->firstOrFail();
+
+        $filename = 'Penempatan_PKL_Sem_' . $semester->semester . '_' . date('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($semester, $jurusanId, $search) {
+            $out = fopen('php://output', 'w');
+            app(PklExcelService::class)->writePlacementsCsv($out, $semester, $jurusanId, $search);
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    })->name('penempatan.export-csv');
     Route::get('/penilaian', PklPenilaianIndex::class)->name('penilaian');
 
     Route::get('/template-excel', function () {

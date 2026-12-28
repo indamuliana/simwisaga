@@ -140,20 +140,20 @@ class User extends Authenticatable implements Auditable
         }
 
         $pegawai = $this->relationLoaded('pegawai') ? $this->pegawai : $this->pegawai()->first();
-        if ($pegawai) {
-            $rombel = $siswa->relationLoaded('rombel') ? $siswa->rombel : $siswa->rombel()->first();
-            if ($rombel) {
-                if ($rombel->wali_kelas_id === $pegawai->id) {
-                    return true;
-                }
-                if ($pegawai->penugasanMengajars()->where('rombel_id', $rombel->id)->exists()) {
-                    return true;
-                }
-            }
-            $rayon = $siswa->relationLoaded('rayon') ? $siswa->rayon : $siswa->rayon()->first();
-            if ($rayon && $rayon->pembimbing_id === $pegawai->id) {
+
+        $rombel = $siswa->relationLoaded('rombel') ? $siswa->rombel : $siswa->rombel()->first();
+        if ($rombel) {
+            if ($rombel->wali_kelas_id && (int) $rombel->wali_kelas_id === (int) $this->id) {
                 return true;
             }
+            if ($pegawai && $pegawai->penugasanMengajars()->where('rombel_id', $rombel->id)->exists()) {
+                return true;
+            }
+        }
+
+        $rayon = $siswa->relationLoaded('rayon') ? $siswa->rayon : $siswa->rayon()->first();
+        if ($rayon && $rayon->pembimbing_id && (int) $rayon->pembimbing_id === (int) $this->id) {
+            return true;
         }
 
         if ($this->hasRole('Siswa') && ($this->username === $siswa->nipd || $this->username === $siswa->nisn || $this->id === $siswa->user_id)) {

@@ -34,20 +34,58 @@ Route::middleware('can:rapor.lihat')->group(function () {
         return $pdf->stream($filename);
     };
 
+    $buildPemerintahStudentData = function (
+        Siswa $siswa,
+        Semester $semester,
+        ?School $sekolah,
+        string $tanggal,
+        RaporScoreService $service,
+        CatatanWaliKelasGeneratorService $catatanGenerator
+    ): array {
+        $records = $service->getPemerintahAcademicRecords($siswa, $semester);
+        $groupedAcademic = $service->groupAcademicRecords($records);
+        $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
+        $ekskulKey = str_contains(strtolower((string) $semester->semester), 'genap') ? 'SAT' : 'SAS';
+        $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $ekskulKey);
+        $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
+        $catatan = $catatanGenerator->resolveCatatan(
+            $service->getCatatanForSiswa($siswa->id, $semester->id, null),
+            $siswa,
+            $records,
+            $rekapAbsen,
+            $ekskuls,
+            $prestasis,
+            $semester,
+            null,
+        );
+
+        return [
+            'siswa' => $siswa,
+            'semester' => $semester,
+            'sekolah' => $sekolah,
+            'tanggal' => $tanggal,
+            'groupedAcademic' => $groupedAcademic,
+            'catatan' => $catatan,
+            'rekapAbsen' => $rekapAbsen,
+            'ekskuls' => $ekskuls,
+            'prestasis' => $prestasis,
+            'pklPlacements' => $service->getPklPlacementsForSiswa($siswa->id, $semester->id),
+        ];
+    };
+
+    $bulkLimitError = fn () => back()->with('error', 'Maksimal ' . RaporScoreService::MAX_BULK_STUDENTS . ' siswa per sekali cetak PDF. Silakan cetak per tingkat atau sebagian rombel.');
+
     // 2. Cetak Massal (Didefinisikan sebelum route berparameter {siswa_id})
-    Route::get('/rapor/bulk/wikrama-nilai', function () use ($streamBulkPdf) {
-        @ini_set('memory_limit', '768M');
-        @set_time_limit(180);
+    Route::get('/rapor/bulk/wikrama-nilai', function () use ($streamBulkPdf, $bulkLimitError) {
         $scope = request('scope', 'rombel');
         $targetId = request('target_id');
         $periodeId = request('periode_id');
         $tanggal = request('tanggal', date('Y-m-d'));
 
         $user = auth()->user();
-        $authIds = array_filter([$user?->id, $user?->pegawai?->id]);
         $isAuthorizedBulk = $user && ($user->isSuperAdmin() || $user->can('rapor.cetak') || (
-            ($scope === 'rombel' && \App\Modules\Akademik\Models\Rombel::where('id', $targetId)->whereIn('wali_kelas_id', $authIds)->exists()) ||
-            ($scope === 'rayon' && \App\Modules\Akademik\Models\Rayon::where('id', $targetId)->whereIn('pembimbing_id', $authIds)->exists())
+            ($scope === 'rombel' && \App\Modules\Akademik\Models\Rombel::where('id', $targetId)->where('wali_kelas_id', $user->id)->exists()) ||
+            ($scope === 'rayon' && \App\Modules\Akademik\Models\Rayon::where('id', $targetId)->where('pembimbing_id', $user->id)->exists())
         ));
         abort_unless($isAuthorizedBulk, 403, 'Anda tidak memiliki hak akses untuk mencetak massal rombel/rayon ini.');
 
@@ -68,6 +106,10 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
         if ($siswas->isEmpty()) {
             return back()->with('error', 'Tidak ada data siswa ditemukan untuk dicetak.');
+        }
+
+        if ($siswas->count() > RaporScoreService::MAX_BULK_STUDENTS) {
+            return $bulkLimitError();
         }
 
         $service = app(RaporScoreService::class);
@@ -115,8 +157,6 @@ Route::middleware('can:rapor.lihat')->group(function () {
     })->name('rapor.cetak-massal.wikrama');
 
     $resolveCustomBulkStudents = function (bool $forPkl = false): array {
-        @ini_set('memory_limit', '768M');
-        @set_time_limit(180);
         $scope = request('scope', 'rombel');
         $targetId = request('target_id');
         $rombelIds = array_values(array_unique(array_filter(array_map('intval', (array) request('rombel_ids', [])))));
@@ -134,18 +174,17 @@ Route::middleware('can:rapor.lihat')->group(function () {
         }
 
         $user = auth()->user();
-        $authIds = array_filter([$user?->id, $user?->pegawai?->id]);
         $hasGlobalPrint = $user && ($user->isSuperAdmin() || $user->can('rapor.cetak') || ($forPkl && $user->can('pkl.cetak')));
 
         if (! $hasGlobalPrint) {
             $hasSelection = ! empty($rombelIds) || ! empty($rayonIds);
             $rombelsOk = empty($rombelIds) || (
-                ! empty($authIds)
-                && \App\Modules\Akademik\Models\Rombel::whereIn('id', $rombelIds)->whereIn('wali_kelas_id', $authIds)->count() === count($rombelIds)
+                $user
+                && \App\Modules\Akademik\Models\Rombel::whereIn('id', $rombelIds)->where('wali_kelas_id', $user->id)->count() === count($rombelIds)
             );
             $rayonsOk = empty($rayonIds) || (
-                ! empty($authIds)
-                && \App\Modules\Akademik\Models\Rayon::whereIn('id', $rayonIds)->whereIn('pembimbing_id', $authIds)->count() === count($rayonIds)
+                $user
+                && \App\Modules\Akademik\Models\Rayon::whereIn('id', $rayonIds)->where('pembimbing_id', $user->id)->count() === count($rayonIds)
             );
             abort_unless($user && $hasSelection && $rombelsOk && $rayonsOk, 403, 'Anda tidak memiliki hak akses untuk mencetak massal kelompok ini.');
         }
@@ -184,13 +223,17 @@ Route::middleware('can:rapor.lihat')->group(function () {
         return [$semester, $tanggal, $sortBy, $rombelIds, $rayonIds, $siswas];
     };
 
-    Route::get('/rapor/bulk/pemerintah-nilai', function () use ($resolveCustomBulkStudents, $streamBulkPdf) {
+    Route::get('/rapor/bulk/pemerintah-nilai', function () use ($resolveCustomBulkStudents, $streamBulkPdf, $buildPemerintahStudentData, $bulkLimitError) {
         [$semester, $tanggal, $sortBy, $rombelIds, $rayonIds, $siswas] = $resolveCustomBulkStudents(false);
         $sekolah = School::current();
         $includePkl = request()->boolean('include_pkl');
 
         if ($siswas->isEmpty()) {
             return back()->with('error', 'Tidak ada data siswa ditemukan untuk dicetak.');
+        }
+
+        if ($siswas->count() > RaporScoreService::MAX_BULK_STUDENTS) {
+            return $bulkLimitError();
         }
 
         $service = app(RaporScoreService::class);
@@ -200,34 +243,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $studentsData = [];
 
         foreach ($siswas as $siswa) {
-            $records = $service->getPemerintahAcademicRecords($siswa, $semester);
-            $groupedAcademic = $service->groupAcademicRecords($records);
-            $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
-            $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
-            $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
-            $catatan = $catatanGenerator->resolveCatatan(
-                $service->getCatatanForSiswa($siswa->id, $semester->id, null),
-                $siswa,
-                $records,
-                $rekapAbsen,
-                $ekskuls,
-                $prestasis,
-                $semester,
-                null,
-            );
-
-            $studentsData[] = [
-                'siswa' => $siswa,
-                'semester' => $semester,
-                'sekolah' => $sekolah,
-                'tanggal' => $tanggal,
-                'groupedAcademic' => $groupedAcademic,
-                'catatan' => $catatan,
-                'rekapAbsen' => $rekapAbsen,
-                'ekskuls' => $ekskuls,
-                'prestasis' => $prestasis,
-                'pklPlacements' => $service->getPklPlacementsForSiswa($siswa->id, $semester->id),
-            ];
+            $studentsData[] = $buildPemerintahStudentData($siswa, $semester, $sekolah, $tanggal, $service, $catatanGenerator);
         }
 
         $prefix = $includePkl ? 'Rapor_Pemerintah_PKL_' : 'Rapor_Pemerintah_';
@@ -235,7 +251,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
         return $streamBulkPdf('rapor::pdf.pemerintah-nilai', compact('studentsData', 'includePkl'), $filename, $service, true);
     })->name('rapor.cetak-massal.pemerintah');
 
-    Route::get('/rapor/bulk/pkl-nilai', function () use ($resolveCustomBulkStudents, $streamBulkPdf) {
+    Route::get('/rapor/bulk/pkl-nilai', function () use ($resolveCustomBulkStudents, $streamBulkPdf, $bulkLimitError) {
         [$semester, $tanggal, $sortBy, $rombelIds, $rayonIds, $siswas] = $resolveCustomBulkStudents(true);
         $sekolah = School::current();
 
@@ -247,11 +263,10 @@ Route::middleware('can:rapor.lihat')->group(function () {
         $service->clearCache();
         $service->preloadCohort($siswas, $semester, null, $tanggal);
 
-        $isMultiOrRayon = request('scope') === 'rayon' || $sortBy === 'rayon' || ! empty($rayonIds) || count($rombelIds) > 1;
         $studentsData = [];
         foreach ($siswas as $siswa) {
             $placements = $service->getPklPlacementsForSiswa($siswa->id, $semester->id);
-            if ($isMultiOrRayon && strtoupper((string) ($siswa->rombel?->tingkat ?? '')) !== 'XII' && $placements->isEmpty()) {
+            if (strtoupper((string) ($siswa->rombel?->tingkat ?? '')) !== 'XII' && $placements->isEmpty()) {
                 continue;
             }
             $studentsData[] = [
@@ -265,6 +280,10 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
         if (empty($studentsData)) {
             return back()->with('error', 'Tidak ada siswa Kelas XII / peserta PKL pada kelompok ini.');
+        }
+
+        if (count($studentsData) > RaporScoreService::MAX_BULK_STUDENTS) {
+            return $bulkLimitError();
         }
 
         $filename = 'Rapor_PKL_' . ($sortBy === 'rayon' ? 'By_Rayon_' : 'By_Rombel_') . date('Ymd_His') . '.pdf';
@@ -328,7 +347,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
     })->whereNumber('siswa_id')->name('rapor.cetak.wikrama');
 
     // 4. Cetak Dokumen Rapor Pemerintah Individual
-    $renderPemerintahSingle = function ($siswa_id) {
+    $renderPemerintahSingle = function ($siswa_id) use ($buildPemerintahStudentData) {
         $siswa = Siswa::with(['rombel.jurusan', 'rombel.waliKelas', 'rayon.pembimbing.pegawai', 'riwayatAkademiks'])->findOrFail($siswa_id);
         abort_unless(auth()->user()->canViewStudent($siswa), 403, 'Anda tidak memiliki hak akses untuk melihat rapor siswa ini.');
 
@@ -339,35 +358,8 @@ Route::middleware('can:rapor.lihat')->group(function () {
 
         $service = app(RaporScoreService::class);
         $catatanGenerator = app(CatatanWaliKelasGeneratorService::class);
-        $records = $service->getPemerintahAcademicRecords($siswa, $semester);
-        $groupedAcademic = $service->groupAcademicRecords($records);
-        $rekapAbsen = $service->getRekapAbsen($siswa->id, $semester->id, null, $tanggal);
-        $ekskuls = $service->getEkskuls($siswa->id, $semester->id, $semester->semester === 'genap' ? 'SAT' : 'SAS');
-        $prestasis = $service->getPrestasiForSiswa($siswa->id, $semester->id, null);
-        $catatan = $catatanGenerator->resolveCatatan(
-            $service->getCatatanForSiswa($siswa->id, $semester->id, null),
-            $siswa,
-            $records,
-            $rekapAbsen,
-            $ekskuls,
-            $prestasis,
-            $semester,
-            null,
-        );
-
         $studentsData = [
-            [
-                'siswa' => $siswa,
-                'semester' => $semester,
-                'sekolah' => $sekolah,
-                'tanggal' => $tanggal,
-                'groupedAcademic' => $groupedAcademic,
-                'catatan' => $catatan,
-                'rekapAbsen' => $rekapAbsen,
-                'ekskuls' => $ekskuls,
-                'prestasis' => $prestasis,
-                'pklPlacements' => $service->getPklPlacementsForSiswa($siswa->id, $semester->id),
-            ]
+            $buildPemerintahStudentData($siswa, $semester, $sekolah, $tanggal, $service, $catatanGenerator),
         ];
 
         $includePkl = request()->boolean('include_pkl');
@@ -419,7 +411,7 @@ Route::middleware('can:rapor.lihat')->group(function () {
     })->whereNumber('siswa_id')->name('rapor.cetak.cover');
 
     Route::get('/rapor/{siswa_id}/identitas', function ($siswa_id) {
-        $siswa = Siswa::findOrFail($siswa_id);
+        $siswa = Siswa::with('orangTuas')->findOrFail($siswa_id);
         abort_unless(auth()->user()->canViewStudent($siswa), 403, 'Anda tidak memiliki hak akses untuk melihat identitas siswa ini.');
 
         $pdf = Pdf::loadView('rapor::pdf.identitas', compact('siswa'))->setPaper('A4', 'portrait');

@@ -25,15 +25,15 @@
  <tr><td class="col-no">1.</td><td class="col-label">Nama Peserta Didik (Lengkap)</td><td class="col-sep">:</td><td class="col-value font-bold">{{ $siswa->nama }}</td></tr>
  <tr><td class="col-no">2.</td><td class="col-label">Nomor Induk Siswa Nasional</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->nisn }}</td></tr>
  <tr><td class="col-no">3.</td><td class="col-label">Nomor Induk Siswa</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->nipd }}</td></tr>
- <tr><td class="col-no">4.</td><td class="col-label">Tempat, Tanggal Lahir</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->tempat_lahir }}, {{ \Carbon\Carbon::parse($siswa->tanggal_lahir)->translatedFormat('d F Y') }}</td></tr>
+ <tr><td class="col-no">4.</td><td class="col-label">Tempat, Tanggal Lahir</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->tempat_lahir ?: '-' }}, {{ $siswa->tanggal_lahir ? \Carbon\Carbon::parse($siswa->tanggal_lahir)->translatedFormat('d F Y') : '-' }}</td></tr>
  <tr><td class="col-no">5.</td><td class="col-label">Jenis Kelamin</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->jk === 'L' ? 'Laki-laki' : 'Perempuan' }}</td></tr>
  <tr><td class="col-no">6.</td><td class="col-label">Agama</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->agama }}</td></tr>
- <tr><td class="col-no">7.</td><td class="col-label">Anak Ke</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->anak_ke }}</td></tr>
- <tr><td class="col-no">8.</td><td class="col-label">Alamat Peserta Didik</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->alamat }}<br>RT {{ $siswa->rt }} / RW {{ $siswa->rw }}, Kel/Desa: {{ $siswa->desa_kelurahan }}, Kec: {{ $siswa->kecamatan }}</td></tr>
- <tr><td class="col-no">9.</td><td class="col-label">Nama Ayah</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->nama_ayah }}</td></tr>
- <tr><td class="col-no">10.</td><td class="col-label">Nama Ibu</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->nama_ibu }}</td></tr>
- <tr><td class="col-no">11.</td><td class="col-label">Pekerjaan Ayah</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->pekerjaan_ayah }}</td></tr>
- <tr><td class="col-no">12.</td><td class="col-label">Pekerjaan Ibu</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->pekerjaan_ibu }}</td></tr>
+ <tr><td class="col-no">7.</td><td class="col-label">Anak Ke</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->anak_ke_berapa ?: '-' }}</td></tr>
+ <tr><td class="col-no">8.</td><td class="col-label">Alamat Peserta Didik</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->alamat ?: '-' }}<br>RT {{ $siswa->rt ?: '-' }} / RW {{ $siswa->rw ?: '-' }}, Kel/Desa: {{ $siswa->kelurahan ?: '-' }}, Kec: {{ $siswa->kecamatan ?: '-' }}</td></tr>
+ <tr><td class="col-no">9.</td><td class="col-label">Nama Ayah</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->ayah?->nama ?: '-' }}</td></tr>
+ <tr><td class="col-no">10.</td><td class="col-label">Nama Ibu</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->ibu?->nama ?: '-' }}</td></tr>
+ <tr><td class="col-no">11.</td><td class="col-label">Pekerjaan Ayah</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->ayah?->pekerjaan ?: '-' }}</td></tr>
+ <tr><td class="col-no">12.</td><td class="col-label">Pekerjaan Ibu</td><td class="col-sep">:</td><td class="col-value">{{ $siswa->ibu?->pekerjaan ?: '-' }}</td></tr>
  </table>
 
  <div style="clear: both;"></div>

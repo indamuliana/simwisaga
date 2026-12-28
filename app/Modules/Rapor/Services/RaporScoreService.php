@@ -4,15 +4,21 @@ namespace App\Modules\Rapor\Services;
 
 use App\Modules\Absensi\Models\AbsensiHarian;
 use App\Modules\Akademik\Models\Mapel;
+use App\Modules\Akademik\Models\MapelPilihanAnggota;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Ekstrakurikuler\Models\EkstrakurikulerAnggota;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Akademik\Models\StrukturKurikulum;
 use App\Modules\Kepegawaian\Models\PenugasanMengajar;
+use App\Modules\Penilaian\Models\MapelPilihanTp;
 use App\Modules\Penilaian\Models\NilaiAkhir;
 use App\Modules\Penilaian\Models\NilaiAsesmenHarian;
 use App\Modules\Penilaian\Models\NilaiFormatif;
 use App\Modules\Penilaian\Models\NilaiHarian;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanAkhir;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanFormatif;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanHarian;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanSumatif;
 use App\Modules\Penilaian\Models\NilaiSumatif;
 use App\Modules\Penilaian\Models\PengaturanPenilaian;
 use App\Modules\Penilaian\Models\TujuanPembelajaran;
@@ -29,6 +35,9 @@ use Illuminate\Support\Collection;
 
 class RaporScoreService
 {
+    // shortcut: single-pass DomPDF caps at 100 students (~440MB peak < 768M); switch to chunked PDF merge if printing >100 students in one file is ever needed.
+    public const MAX_BULK_STUDENTS = 100;
+
     protected ?PenilaianScoreCalculator $calculator = null;
     protected array $cohortCache = [];
     protected array $penugasansCache = [];
@@ -205,6 +214,47 @@ class RaporScoreService
         foreach ($siswaIds as $sId) {
             $this->cohortCache['pkl'][$sId] = $pklGrouped->get($sId, collect())->values();
         }
+
+        // 12. Preload Mapel Pilihan (anggota, TP, formatif, sumatif, harian, akhir)
+        $taId = $semester->tahun_ajaran_id;
+        $mapilAnggotas = MapelPilihanAnggota::with('mapelPilihan')
+            ->whereIn('siswa_id', $siswaIds)
+            ->where('status', 'aktif')
+            ->where(function ($q) use ($taId) {
+                $q->where('tahun_ajaran_id', $taId)
+                    ->orWhereNull('tahun_ajaran_id');
+            })
+            ->get();
+        $mapilIds = $mapilAnggotas->pluck('mapel_pilihan_id')->filter()->unique()->values()->all();
+        $pairKey = static fn ($r): string => "{$r->siswa_id}_{$r->mapel_pilihan_id}";
+
+        $this->cohortCache['mapel_pilihan'] = [
+            'anggotas' => $mapilAnggotas->groupBy('siswa_id'),
+            'tps' => empty($mapilIds) ? collect() : MapelPilihanTp::whereIn('mapel_pilihan_id', $mapilIds)
+                ->where('semester_id', $semester->id)
+                ->orderBy('urutan')
+                ->get()
+                ->groupBy('mapel_pilihan_id'),
+            'akhirs' => empty($mapilIds) ? collect() : NilaiMapelPilihanAkhir::whereIn('mapel_pilihan_id', $mapilIds)
+                ->whereIn('siswa_id', $siswaIds)
+                ->where('semester_id', $semester->id)
+                ->get()
+                ->keyBy($pairKey),
+            'formatifs' => empty($mapilIds) ? collect() : NilaiMapelPilihanFormatif::whereIn('mapel_pilihan_id', $mapilIds)
+                ->whereIn('siswa_id', $siswaIds)
+                ->where('semester_id', $semester->id)
+                ->get()
+                ->groupBy($pairKey),
+            'sumatifs' => empty($mapilIds) ? collect() : NilaiMapelPilihanSumatif::whereIn('mapel_pilihan_id', $mapilIds)
+                ->whereIn('siswa_id', $siswaIds)
+                ->where('semester_id', $semester->id)
+                ->get()
+                ->keyBy($pairKey),
+            'harians' => empty($mapilIds) ? collect() : NilaiMapelPilihanHarian::whereIn('mapel_pilihan_id', $mapilIds)
+                ->whereIn('siswa_id', $siswaIds)
+                ->get()
+                ->groupBy($pairKey),
+        ];
     }
 
     /**
@@ -1065,7 +1115,11 @@ class RaporScoreService
         }
 
         // Integrasi Mapel Pilihan (Masuk ke B. Muatan Kejuruan di Rapor Pemerintah)
-        $mapilRows = app(MapelPilihanScoreService::class)->getStudentRecordsForPemerintah($siswa, $semester);
+        $mapilRows = app(MapelPilihanScoreService::class)->getStudentRecordsForPemerintah(
+            $siswa,
+            $semester,
+            $this->cohortCache['mapel_pilihan'] ?? null
+        );
         foreach ($mapilRows as $mRow) {
             $rows->push($mRow);
         }

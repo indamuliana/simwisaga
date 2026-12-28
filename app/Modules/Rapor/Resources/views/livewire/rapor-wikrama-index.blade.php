@@ -18,7 +18,7 @@
             @php
                 $targetId = $filterScope === 'rayon' ? $selectedRayonId : $selectedRombelId;
             @endphp
-            @if($targetId && $siswas->isNotEmpty())
+            @if($this->canBulkPrintCurrentScope && $targetId && $siswas->isNotEmpty())
                 <a href="{{ route('rapor.cetak-massal.wikrama', ['scope' => $filterScope, 'target_id' => $targetId, 'periode_id' => $selectedPeriodeId, 'tanggal' => $printTanggal]) }}"
                    target="_blank"
                    class="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-sm transition-all flex items-center gap-2">

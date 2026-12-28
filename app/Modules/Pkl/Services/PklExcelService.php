@@ -12,6 +12,7 @@ use App\Modules\Pkl\Models\PklPenempatan;
 use App\Modules\Pkl\Models\PklTp;
 use App\Modules\Pkl\Support\PklRubricDefinition;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -420,6 +421,93 @@ class PklExcelService
             'imported' => $imported,
             'skipped' => $skipped,
         ];
+    }
+
+    public function getFilteredPlacements(int $semesterId, ?int $jurusanId = null, string $search = ''): Collection
+    {
+        if (! $semesterId) {
+            return collect();
+        }
+
+        $query = PklPenempatan::with(['dudi', 'siswa.rombel.jurusan', 'pembimbing', 'nilaiAkhir'])
+            ->where('semester_id', $semesterId);
+
+        if ($jurusanId) {
+            $query->whereHas('siswa.rombel', fn ($q) => $q->where('jurusan_id', $jurusanId));
+        }
+
+        $term = trim($search);
+        if ($term !== '') {
+            $like = '%' . $term . '%';
+            $query->where(function ($q) use ($like) {
+                $q->whereHas('siswa', fn ($s) => $s->where('nama', 'like', $like)->orWhere('nisn', 'like', $like)->orWhere('nipd', 'like', $like))
+                    ->orWhereHas('dudi', fn ($d) => $d->where('nama', 'like', $like)->orWhere('kota', 'like', $like)->orWhere('alamat', 'like', $like))
+                    ->orWhere('instruktur_nama', 'like', $like)
+                    ->orWhere('pembimbing_nama_manual', 'like', $like)
+                    ->orWhereHas('pembimbing', fn ($p) => $p->where('nama_lengkap', 'like', $like));
+            });
+        }
+
+        return $query->get()
+            ->sortBy(fn ($p) => sprintf(
+                '%s|%s',
+                strtolower((string) ($p->dudi?->nama ?? 'zzz')),
+                strtolower((string) ($p->siswa?->nama ?? ''))
+            ))
+            ->values();
+    }
+
+    public static function csvColumns(): array
+    {
+        return [
+            'No',
+            'Mitra DU/DI',
+            'Kota/Lokasi',
+            'Alamat DU/DI',
+            'NIS',
+            'NISN',
+            'Nama Siswa',
+            'Rombel',
+            'Jurusan',
+            'Tanggal Mulai',
+            'Tanggal Selesai',
+            'Durasi',
+            'Instruktur DUDI',
+            'Jabatan Instruktur',
+            'Guru Pembimbing',
+            'Status',
+        ];
+    }
+
+    /**
+     * @param resource $handle
+     */
+    public function writePlacementsCsv($handle, Semester $semester, ?int $jurusanId = null, string $search = ''): void
+    {
+        fwrite($handle, "\xEF\xBB\xBF");
+        fputcsv($handle, self::csvColumns(), ',', '"', '');
+
+        $rows = $this->getFilteredPlacements($semester->id, $jurusanId, $search);
+        foreach ($rows as $idx => $p) {
+            fputcsv($handle, [
+                $idx + 1,
+                $p->dudi?->nama ?? '-',
+                $p->lokasi_dudi,
+                $p->dudi?->alamat ?? '',
+                $p->siswa?->nipd ?? '',
+                $p->siswa?->nisn ?? '',
+                $p->siswa?->nama ?? '',
+                $p->siswa?->rombel?->nama ?? '',
+                $p->siswa?->rombel?->jurusan?->kode ?? '',
+                $p->tanggal_mulai?->format('Y-m-d') ?? '',
+                $p->tanggal_selesai?->format('Y-m-d') ?? '',
+                $p->durasi_label,
+                $p->instruktur_nama ?? '',
+                $p->instruktur_jabatan ?? '',
+                $p->nama_pembimbing,
+                $p->status ?? 'aktif',
+            ], ',', '"', '');
+        }
     }
 
     private function parseDateCell(mixed $val): ?string

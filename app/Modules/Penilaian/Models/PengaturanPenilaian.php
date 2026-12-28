@@ -25,24 +25,34 @@ class PengaturanPenilaian extends Model
         'predikat_intervals' => 'array',
     ];
 
+    protected static function booted(): void
+    {
+        $forget = static fn () => app()->forgetInstance('pengaturan_penilaian.active');
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
     /**
      * Get active settings or default
      */
     public static function getActive(?int $tahunAjaranId = null): self
     {
-        $default = static::first();
-        if ($default) {
-            return $default;
+        if (app()->bound('pengaturan_penilaian.active')) {
+            return app('pengaturan_penilaian.active');
         }
 
-        // Fallback default instance if not found in DB
-        return new static([
+        $default = static::first();
+        $resolved = $default ?: new static([
             'bobot_tp' => 50,
             'bobot_sts' => 30,
             'bobot_nh' => 20,
             'nh_default_value' => 100.00,
             'predikat_intervals' => self::defaultIntervals(),
         ]);
+
+        app()->instance('pengaturan_penilaian.active', $resolved);
+
+        return $resolved;
     }
 
     public static function defaultIntervals(): array

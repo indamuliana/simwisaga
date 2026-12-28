@@ -10,6 +10,7 @@ use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Models\TahunAjaran;
 use App\Modules\Kesiswaan\Models\Siswa;
+use App\Modules\Pkl\Livewire\PklPenempatanIndex;
 use App\Modules\Pkl\Models\NilaiPklSidang;
 use App\Modules\Pkl\Models\NilaiPklTp;
 use App\Modules\Pkl\Models\PklDudi;
@@ -21,6 +22,7 @@ use App\Modules\Pkl\Services\PklScoreService;
 use App\Modules\Rapor\Services\CatatanWaliKelasGeneratorService;
 use App\Modules\Rapor\Services\RaporScoreService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -390,5 +392,240 @@ class PklModuleAndRaporTest extends TestCase
         $this->assertStringContainsString('CV Lima Sinergi Temu Sushi Garut', $htmlPkl);
         $this->assertStringContainsString('Amel', $htmlPkl);
         $this->assertStringNotContainsString('wa.me/', $htmlPkl);
+    }
+
+    public function test_penempatan_groups_students_by_industry_and_shows_unplaced_xii_cards_per_jurusan(): void
+    {
+        $f = $this->seedAcademicFixture();
+        $admin = $this->makeAdminUser();
+
+        $siswaUnplacedPplg = Siswa::create([
+            'nama' => 'Dina Belum PKL',
+            'nipd' => '24251003',
+            'nisn' => '0071234569',
+            'rombel_id' => $f['rombelXiiPplg']->id,
+            'is_active' => true,
+            'status' => 'aktif',
+        ]);
+        // Inactive XII student should NOT appear in unplaced counts
+        Siswa::create([
+            'nama' => 'Eko Pindah',
+            'nipd' => '24251004',
+            'nisn' => '0071234570',
+            'rombel_id' => $f['rombelXiiPplg']->id,
+            'is_active' => false,
+            'status' => 'pindah',
+        ]);
+
+        $dudiAlpha = PklDudi::create(['nama' => 'PT Alpha Tech', 'kota' => 'Bandung', 'is_active' => true]);
+        $dudiZeta = PklDudi::create(['nama' => 'PT Zeta Network', 'kota' => 'Garut', 'is_active' => true]);
+
+        PklPenempatan::create([
+            'semester_id' => $f['semester']->id,
+            'siswa_id' => $f['siswaXiiA']->id,
+            'pkl_dudi_id' => $dudiZeta->id,
+            'status' => 'aktif',
+        ]);
+        PklPenempatan::create([
+            'semester_id' => $f['semester']->id,
+            'siswa_id' => $f['siswaXiiB']->id,
+            'pkl_dudi_id' => $dudiAlpha->id,
+            'status' => 'aktif',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(PklPenempatanIndex::class)
+            ->assertSee('PT Alpha Tech')
+            ->assertSee('PT Zeta Network')
+            ->assertSee('Budi Santoso')
+            ->assertSee('Ani Wijaya')
+            ->assertViewHas('jurusanCards', function ($cards) {
+                $pplg = $cards->firstWhere(fn ($c) => $c['jurusan']->kode === 'PPLG');
+                $tjkt = $cards->firstWhere(fn ($c) => $c['jurusan']->kode === 'TJKT');
+                return $pplg['total_xii'] === 2
+                    && $pplg['placed_count'] === 1
+                    && $pplg['unplaced_count'] === 1
+                    && $tjkt['total_xii'] === 1
+                    && $tjkt['unplaced_count'] === 0;
+            })
+            ->set('search', 'Zeta')
+            ->assertSee('PT Zeta Network')
+            ->assertDontSee('PT Alpha Tech')
+            ->set('search', '')
+            ->set('selectedJurusanId', $f['tjkt']->id)
+            ->assertSee('PT Alpha Tech')
+            ->assertDontSee('PT Zeta Network')
+            ->call('openUnplacedModal', $f['pplg']->id)
+            ->assertSet('showUnplacedModal', true)
+            ->assertSee($siswaUnplacedPplg->nama)
+            ->assertDontSee('Eko Pindah')
+            ->assertDontSee('Cici Kartika');
+    }
+
+    public function test_efficient_assignment_prefills_dudi_and_supports_inline_dudi_creation_and_multi_student_assign(): void
+    {
+        $f = $this->seedAcademicFixture();
+        $admin = $this->makeAdminUser();
+
+        $siswaC = Siswa::create([
+            'nama' => 'Fajar Baru',
+            'nipd' => '24251005',
+            'nisn' => '0071234571',
+            'rombel_id' => $f['rombelXiiPplg']->id,
+            'is_active' => true,
+            'status' => 'aktif',
+        ]);
+        $siswaD = Siswa::create([
+            'nama' => 'Gita Baru',
+            'nipd' => '24251006',
+            'nisn' => '0071234572',
+            'rombel_id' => $f['rombelXiiPplg']->id,
+            'is_active' => true,
+            'status' => 'aktif',
+        ]);
+        $siswaE = Siswa::create([
+            'nama' => 'Hadi Dudi Baru',
+            'nipd' => '24251007',
+            'nisn' => '0071234573',
+            'rombel_id' => $f['rombelXiiTjkt']->id,
+            'is_active' => true,
+            'status' => 'aktif',
+        ]);
+
+        $dudiExisting = PklDudi::create(['nama' => 'PT Prefill Karya', 'kota' => 'Bandung', 'is_active' => true]);
+        PklPenempatan::create([
+            'semester_id' => $f['semester']->id,
+            'siswa_id' => $f['siswaXiiA']->id,
+            'pkl_dudi_id' => $dudiExisting->id,
+            'instruktur_nama' => 'Pak Hendra',
+            'instruktur_jabatan' => 'Lead Engineer',
+            'pembimbing_nama_manual' => 'Bu Sari',
+            'tanggal_mulai' => '2026-07-10',
+            'tanggal_selesai' => '2026-12-05',
+            'status' => 'aktif',
+        ]);
+
+        // 1. Open from DUDI header -> auto-prefills details & assigns 2 students at once
+        Livewire::actingAs($admin)
+            ->test(PklPenempatanIndex::class)
+            ->call('openAssignForDudi', $dudiExisting->id)
+            ->assertSet('formDudiId', $dudiExisting->id)
+            ->assertSet('formInstrukturNama', 'Pak Hendra')
+            ->assertSet('formInstrukturJabatan', 'Lead Engineer')
+            ->assertSet('formPembimbingManual', 'Bu Sari')
+            ->assertSet('formTglMulai', '2026-07-10')
+            ->assertSet('formTglSelesai', '2026-12-05')
+            ->set('formSiswaIds', [(string) $siswaC->id, (string) $siswaD->id])
+            ->call('savePenempatan')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('pkl_penempatans', [
+            'siswa_id' => $siswaC->id,
+            'pkl_dudi_id' => $dudiExisting->id,
+            'instruktur_nama' => 'Pak Hendra',
+        ]);
+        $this->assertDatabaseHas('pkl_penempatans', [
+            'siswa_id' => $siswaD->id,
+            'pkl_dudi_id' => $dudiExisting->id,
+            'pembimbing_nama_manual' => 'Bu Sari',
+        ]);
+
+        // 2. Assign unplaced student with inline creation of a brand-new DUDI
+        Livewire::actingAs($admin)
+            ->test(PklPenempatanIndex::class)
+            ->call('openUnplacedModal', $f['tjkt']->id)
+            ->set('unplacedSelectedIds', [(string) $siswaE->id])
+            ->call('openAssignFromUnplaced')
+            ->assertSet('showAssignModal', true)
+            ->assertSet('formSiswaIds', [(string) $siswaE->id])
+            ->call('toggleCreateNewDudi')
+            ->set('newDudiNama', 'CV Jaringan Nusantara')
+            ->set('newDudiKota', 'Garut')
+            ->set('newDudiAlamat', 'Jl. Merdeka No. 10')
+            ->call('savePenempatan')
+            ->assertHasNoErrors();
+
+        $newDudi = PklDudi::where('nama', 'CV Jaringan Nusantara')->first();
+        $this->assertNotNull($newDudi);
+        $this->assertSame('Garut', $newDudi->kota);
+        $this->assertDatabaseHas('pkl_penempatans', [
+            'siswa_id' => $siswaE->id,
+            'pkl_dudi_id' => $newDudi->id,
+            'semester_id' => $f['semester']->id,
+        ]);
+    }
+
+    public function test_penempatan_export_csv_outputs_utf8_bom_sorted_by_industry_and_respects_filters_and_auth(): void
+    {
+        $f = $this->seedAcademicFixture();
+        $admin = $this->makeAdminUser();
+
+        $plainUser = User::factory()->create(['is_active' => true]);
+        $this->actingAs($plainUser)
+            ->get(route('pkl.penempatan.export-csv', ['semester_id' => $f['semester']->id]))
+            ->assertForbidden();
+
+        $viewerRole = Role::findOrCreate('Viewer PKL', 'web');
+        $viewerRole->syncPermissions([Permission::findOrCreate('pkl.lihat', 'web')]);
+        $viewer = User::factory()->create(['is_active' => true]);
+        $viewer->assignRole($viewerRole);
+
+        $dudiB = PklDudi::create(['nama' => 'PT Beta Industri', 'kota' => 'Jakarta', 'alamat' => 'Jl. Sudirman', 'is_active' => true]);
+        $dudiA = PklDudi::create(['nama' => 'CV Alpha Studio', 'kota' => 'Bandung', 'alamat' => 'Jl. Dago', 'is_active' => true]);
+
+        PklPenempatan::create([
+            'semester_id' => $f['semester']->id,
+            'siswa_id' => $f['siswaXiiA']->id,
+            'pkl_dudi_id' => $dudiB->id,
+            'tanggal_mulai' => '2026-07-01',
+            'tanggal_selesai' => '2026-11-30',
+            'instruktur_nama' => 'Mentor Beta',
+            'status' => 'aktif',
+        ]);
+        PklPenempatan::create([
+            'semester_id' => $f['semester']->id,
+            'siswa_id' => $f['siswaXiiB']->id,
+            'pkl_dudi_id' => $dudiA->id,
+            'tanggal_mulai' => '2026-07-01',
+            'tanggal_selesai' => '2026-11-30',
+            'instruktur_nama' => 'Mentor Alpha',
+            'status' => 'aktif',
+        ]);
+
+        // Unfiltered export: UTF-8 BOM + sorted by DU/DI (CV Alpha Studio before PT Beta Industri)
+        $res = $this->actingAs($viewer)->get(route('pkl.penempatan.export-csv', [
+            'semester_id' => $f['semester']->id,
+        ]));
+        $res->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $res->headers->get('content-type'));
+
+        $csvContent = $res->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csvContent);
+        $lines = array_values(array_filter(array_map('trim', explode("\n", substr($csvContent, 3)))));
+        $header = str_getcsv($lines[0], ',', '"', '');
+        $this->assertSame(PklExcelService::csvColumns(), $header);
+        $this->assertCount(3, $lines);
+        $row1 = str_getcsv($lines[1], ',', '"', '');
+        $row2 = str_getcsv($lines[2], ',', '"', '');
+        $this->assertSame('CV Alpha Studio', $row1[1]);
+        $this->assertSame('PT Beta Industri', $row2[1]);
+
+        // Filtered by jurusan PPLG -> only PT Beta Industri row
+        $filteredRes = $this->actingAs($admin)->get(route('pkl.penempatan.export-csv', [
+            'semester_id' => $f['semester']->id,
+            'jurusan_id' => $f['pplg']->id,
+        ]));
+        $filteredLines = array_values(array_filter(array_map('trim', explode("\n", substr($filteredRes->streamedContent(), 3)))));
+        $this->assertCount(2, $filteredLines);
+        $this->assertStringContainsString('PT Beta Industri', $filteredLines[1]);
+
+        // Filtered by search -> only Mentor Alpha row
+        $searchRes = $this->actingAs($admin)->get(route('pkl.penempatan.export-csv', [
+            'semester_id' => $f['semester']->id,
+            'search' => 'Mentor Alpha',
+        ]));
+        $searchLines = array_values(array_filter(array_map('trim', explode("\n", substr($searchRes->streamedContent(), 3)))));
+        $this->assertCount(2, $searchLines);
+        $this->assertStringContainsString('CV Alpha Studio', $searchLines[1]);
     }
 }

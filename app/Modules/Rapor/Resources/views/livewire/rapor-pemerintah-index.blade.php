@@ -18,7 +18,7 @@
             @php
                 $targetId = $filterScope === 'rayon' ? $selectedRayonId : $selectedRombelId;
             @endphp
-            @if($this->availableRombels->isNotEmpty() || $this->availableRayons->isNotEmpty())
+            @if($this->bulkPrintableRombels->isNotEmpty() || $this->availableRayons->isNotEmpty())
                 <button type="button"
                         wire:click="openCustomPrintModal"
                         class="px-4 py-2.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold shadow-xs transition-all flex items-center gap-2 cursor-pointer">
@@ -28,7 +28,7 @@
                     <span>Cetak Custom</span>
                 </button>
             @endif
-            @if($targetId && $siswas->isNotEmpty())
+            @if($this->canBulkPrintCurrentScope && $targetId && $siswas->isNotEmpty())
                 <a href="{{ route('rapor.cetak-massal.pemerintah', ['scope' => $filterScope, 'target_id' => $targetId, 'semester_id' => $selectedSemesterId, 'tanggal' => $printTanggal]) }}"
                    target="_blank"
                    class="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-sm transition-all flex items-center gap-2">
@@ -443,7 +443,7 @@
                                 </div>
                             </div>
                             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-3 rounded-xl border border-border bg-surface-hover/30">
-                                @foreach($this->availableRombels as $rom)
+                                @foreach($this->bulkPrintableRombels as $rom)
                                     <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-surface cursor-pointer select-none">
                                         <input type="checkbox"
                                                wire:model.live="customRombelIds"
@@ -491,10 +491,19 @@
                     </div>
 
                     <!-- Footer -->
+                    @php
+                        $customCount = $this->customPrintSiswasCount;
+                        $maxBulk = $this->maxBulkStudents;
+                        $exceedsBulkLimit = $customCount > $maxBulk;
+                    @endphp
                     <div class="px-6 py-3.5 border-t border-border bg-surface-hover/40 flex flex-wrap items-center justify-between gap-3">
                         <div class="text-xs text-text-secondary">
-                            @if($this->customPrintSiswasCount > 0)
-                                Total siap cetak: <span class="font-bold text-text-main">{{ $this->customPrintSiswasCount }} siswa</span>
+                            @if($exceedsBulkLimit)
+                                <span class="text-rose-600 font-semibold">
+                                    Maksimal {{ $maxBulk }} siswa per sekali cetak PDF (terpilih {{ $customCount }} siswa). Pilih per tingkat atau sebagian rombel.
+                                </span>
+                            @elseif($customCount > 0)
+                                Total siap cetak: <span class="font-bold text-text-main">{{ $customCount }} siswa</span>
                                 &bull; Urut <span class="font-bold text-primary">{{ $customSortBy === 'rayon' ? 'By Rayon' : 'By Rombel' }}</span>
                             @else
                                 <span class="text-amber-600 font-semibold">Pilih minimal 1 Rombel atau 1 Rayon untuk mencetak.</span>
@@ -504,16 +513,16 @@
                             <button type="button" wire:click="closeCustomPrintModal" class="px-3.5 py-2 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer">
                                 Batal
                             </button>
-                            @if($this->customPrintSiswasCount > 0)
+                            @if($customCount > 0 && !$exceedsBulkLimit)
                                 <a href="{{ $this->customPrintUrl }}"
                                    target="_blank"
                                    class="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5">
-                                    <span>Cetak PDF ({{ $this->customPrintSiswasCount }} Siswa)</span>
+                                    <span>Cetak PDF ({{ $customCount }} Siswa)</span>
                                     <span>&rarr;</span>
                                 </a>
                             @else
                                 <button type="button" disabled class="px-4 py-2 rounded-xl bg-primary/40 text-white text-xs font-bold cursor-not-allowed">
-                                    Cetak PDF (0 Siswa)
+                                    Cetak PDF ({{ $customCount }} Siswa)
                                 </button>
                             @endif
                         </div>

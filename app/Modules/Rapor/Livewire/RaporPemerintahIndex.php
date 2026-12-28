@@ -6,14 +6,16 @@ use App\Modules\Akademik\Models\Rayon;
 use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Support\AcademicContext;
-use App\Modules\Kepegawaian\Models\Pegawai;
 use App\Modules\Kesiswaan\Models\Siswa;
+use App\Modules\Rapor\Livewire\Concerns\InteractsWithRaporScope;
+use App\Modules\Rapor\Services\RaporScoreService;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
 class RaporPemerintahIndex extends Component
 {
+    use InteractsWithRaporScope;
     #[Url]
     public string $filterScope = 'rombel'; // 'rombel' atau 'rayon'
 
@@ -52,8 +54,7 @@ class RaporPemerintahIndex extends Component
             $this->selectedSemesterId = $currentSem->id;
         }
 
-        $user = auth()->user();
-        $this->canSelectAll = $user && ($user->isSuperAdmin() || $user->hasRole('Super Admin') || $user->hasRole('Admin') || $user->hasRole('Kurikulum') || $user->hasRole('Kepala Sekolah') || $user->hasRole('Operator'));
+        $this->canSelectAll = $this->resolveCanSelectAll();
 
         $rombels = $this->availableRombels;
         $rayons = $this->availableRayons;
@@ -77,87 +78,6 @@ class RaporPemerintahIndex extends Component
             ->get();
     }
 
-    public function getAvailableRombelsProperty()
-    {
-        $activeTa = AcademicContext::currentTahunAjaran();
-        if (!$activeTa) return collect();
-
-        if ($this->canSelectAll) {
-            return Rombel::where('tahun_ajaran_id', $activeTa->id)
-                ->orderBy('tingkat')
-                ->orderBy('nama')
-                ->get();
-        }
-
-        $user = auth()->user();
-        $pegawai = Pegawai::where('user_id', $user?->id)->first();
-        if ($pegawai) {
-            $myRombels = Rombel::where('wali_kelas_id', $pegawai->id)
-                ->where('tahun_ajaran_id', $activeTa->id)
-                ->orderBy('tingkat')
-                ->orderBy('nama')
-                ->get();
-
-            if ($myRombels->isNotEmpty()) {
-                return $myRombels;
-            }
-        }
-
-        return Rombel::where('tahun_ajaran_id', $activeTa->id)
-            ->orderBy('tingkat')
-            ->orderBy('nama')
-            ->get();
-    }
-
-    public function getAvailableRayonsProperty()
-    {
-        if ($this->canSelectAll) {
-            return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
-        }
-
-        $user = auth()->user();
-        $myRayons = Rayon::with('pembimbing.pegawai')->where('pembimbing_id', $user?->id)->orderBy('nama')->get();
-        if ($myRayons->isNotEmpty()) {
-            return $myRayons;
-        }
-
-        return Rayon::with('pembimbing.pegawai')->orderBy('nama')->get();
-    }
-
-    public function getSiswasProperty()
-    {
-        $activeTa = AcademicContext::currentTahunAjaran();
-        $query = Siswa::with(['rombel.jurusan', 'rayon.pembimbing.pegawai'])
-            ->where('is_active', true)
-            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'));
-
-        if ($this->filterScope === 'rayon') {
-            if (!$this->selectedRayonId) {
-                return collect();
-            }
-            $query->where('rayon_id', $this->selectedRayonId);
-            if ($activeTa) {
-                $query->whereHas('rombel', fn ($rq) => $rq->where('tahun_ajaran_id', $activeTa->id));
-            }
-        } else {
-            if (!$this->selectedRombelId) {
-                return collect();
-            }
-            $query->inRombel((int) $this->selectedRombelId);
-        }
-
-        if (!empty(trim($this->search))) {
-            $term = '%' . trim($this->search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->where('nama', 'like', $term)
-                    ->orWhere('nisn', 'like', $term)
-                    ->orWhere('nipd', 'like', $term);
-            });
-        }
-
-        return $query->orderBy('nama')->get();
-    }
-
     public function openPrintModal(int $siswaId): void
     {
         $this->printSiswaId = $siswaId;
@@ -179,10 +99,10 @@ class RaporPemerintahIndex extends Component
     {
         $this->customPrintDoc = 'pemerintah';
         $this->customSortBy = $this->filterScope === 'rayon' ? 'rayon' : 'rombel';
-        $this->customRombelIds = ($this->filterScope === 'rombel' && $this->selectedRombelId)
+        $this->customRombelIds = ($this->filterScope === 'rombel' && $this->selectedRombelId && $this->bulkPrintableRombels->contains('id', (int) $this->selectedRombelId))
             ? [(string) $this->selectedRombelId]
             : [];
-        $this->customRayonIds = ($this->filterScope === 'rayon' && $this->selectedRayonId)
+        $this->customRayonIds = ($this->filterScope === 'rayon' && $this->selectedRayonId && $this->availableRayons->contains('id', (int) $this->selectedRayonId))
             ? [(string) $this->selectedRayonId]
             : [];
         $this->showCustomPrintModal = true;
@@ -199,11 +119,16 @@ class RaporPemerintahIndex extends Component
             $this->customRombelIds = [];
             return;
         }
-        $rombels = $this->availableRombels;
+        $rombels = $this->bulkPrintableRombels;
         if ($preset !== 'all') {
             $rombels = $rombels->filter(fn ($r) => strtoupper((string) $r->tingkat) === strtoupper($preset));
         }
         $this->customRombelIds = $rombels->pluck('id')->map(fn ($id) => (string) $id)->values()->all();
+    }
+
+    public function getMaxBulkStudentsProperty(): int
+    {
+        return RaporScoreService::MAX_BULK_STUDENTS;
     }
 
     public function selectCustomRayonPreset(string $preset): void

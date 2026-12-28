@@ -4,7 +4,10 @@ namespace Tests\Feature\Kepesantrenan;
 
 use App\Core\Support\PermissionSync;
 use App\Models\User;
+use App\Modules\Akademik\Models\Jurusan;
 use App\Modules\Akademik\Models\Program;
+use App\Modules\Akademik\Models\Rayon;
+use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\TahunAjaran;
 use App\Modules\Kepesantrenan\Database\Seeders\QuranSurahSeeder;
 use App\Modules\Kepesantrenan\Livewire\HafalanInput;
@@ -562,5 +565,85 @@ class KepesantrenanModuleTest extends TestCase
             ->call('openDetailSiswa', $this->siswaUnggulan->id)
             ->assertSee("Jum'at Malam")
             ->assertSee('Terlambat');
+    }
+
+    public function test_export_csv_halaqoh_returns_expected_columns_order_and_respects_permission(): void
+    {
+        $this->actingAs($this->studentUser)
+            ->get(route('pesantren.halaqoh.export-csv'))
+            ->assertForbidden();
+
+        $jurusan = Jurusan::firstOrCreate(['kode' => 'PPLG'], ['nama' => 'PPLG', 'is_active' => true]);
+        $rombel = Rombel::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'jurusan_id' => $jurusan->id,
+            'nama' => 'X PPLG 1',
+            'tingkat' => 'X',
+        ]);
+        $rayon = Rayon::create(['nama' => 'Alik 1']);
+        $program = Program::where('kode', 'UNG')->firstOrFail();
+
+        $this->siswaUnggulan->update([
+            'nipd' => '1260001',
+            'jk' => 'L',
+            'rombel_id' => $rombel->id,
+            'rayon_id' => $rayon->id,
+            'program_id' => $program->id,
+        ]);
+
+        $siswaKedua = Siswa::create([
+            'nama' => 'Zainab Akhwat',
+            'nipd' => '1260002',
+            'nisn' => '0099887766',
+            'jk' => 'P',
+            'rombel_id' => $rombel->id,
+            'rayon_id' => $rayon->id,
+            'program_id' => $program->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $halaqohB = PesantrenHalaqoh::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'nama_halaqoh' => 'Halaqoh B',
+            'jenis_kelamin' => 'L',
+        ]);
+        $halaqohB->siswas()->attach([$this->siswaUnggulan->id]);
+
+        $halaqohA = PesantrenHalaqoh::create([
+            'tahun_ajaran_id' => $this->tahunAjaran->id,
+            'nama_halaqoh' => 'Halaqoh A',
+            'jenis_kelamin' => 'P',
+        ]);
+        $halaqohA->siswas()->attach([$siswaKedua->id]);
+
+        $this->actingAs($this->adminUser)
+            ->get(route('pesantren.halaqoh'))
+            ->assertOk()
+            ->assertSee('Export CSV Halaqoh');
+
+        $res = $this->actingAs($this->adminUser)
+            ->get(route('pesantren.halaqoh.export-csv'));
+        $res->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $res->headers->get('content-type'));
+
+        $csv = $res->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $lines = array_values(array_filter(array_map('trim', explode("\n", substr($csv, 3)))));
+        $this->assertCount(3, $lines);
+        $this->assertSame(['NIS', 'Nama', 'JK', 'Rombel', 'Rayon', 'Program', 'Halaqoh'], str_getcsv($lines[0], ',', '"', ''));
+
+        $row1 = str_getcsv($lines[1], ',', '"', '');
+        $row2 = str_getcsv($lines[2], ',', '"', '');
+        $this->assertSame(['1260002', 'Zainab Akhwat', 'P', 'X PPLG 1', 'Alik 1', $program->nama, 'Halaqoh A'], $row1);
+        $this->assertSame(['1260001', $this->siswaUnggulan->nama, 'L', 'X PPLG 1', 'Alik 1', $program->nama, 'Halaqoh B'], $row2);
+
+        // Filter by halaqoh_id
+        $filtered = $this->actingAs($this->adminUser)
+            ->get(route('pesantren.halaqoh.export-csv', ['halaqoh_id' => $halaqohB->id]));
+        $filtered->assertOk();
+        $fLines = array_values(array_filter(array_map('trim', explode("\n", substr($filtered->streamedContent(), 3)))));
+        $this->assertCount(2, $fLines);
+        $this->assertSame('Halaqoh B', str_getcsv($fLines[1], ',', '"', '')[6]);
     }
 }
