@@ -86,10 +86,31 @@
             margin-bottom: 10px;
             page-break-inside: avoid;
         }
+        .content-table thead {
+            display: table-header-group;
+        }
+        .content-table tr {
+            page-break-inside: avoid;
+        }
         .content-table th, .content-table td {
             border: 1px solid #cbd5e1;
             padding: 5px 8px;
             font-size: 8.5pt;
+        }
+        .donasi-table {
+            page-break-inside: auto;
+        }
+        .donasi-table th, .donasi-table td {
+            padding: 4px 7px;
+            font-size: 8.2pt;
+        }
+        .section-title {
+            font-size: 8.5pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: #0f172a;
+            margin-bottom: 4px;
         }
         .content-table th {
             background-color: #f1f5f9;
@@ -203,6 +224,7 @@
 <body>
     @php
         $capaianSiswa = $capaianSiswa ?? \App\Modules\BeasiswaOta\Services\OtaDocumentService::buildCapaianSiswa($alokasi);
+        $donasiMasukKelompok = $donasiMasukKelompok ?? \App\Modules\BeasiswaOta\Services\OtaDocumentService::buildDonasiMasukKelompok($alokasi);
     @endphp
     {{-- Header Kop Surat Sekolah Resmi dari Sistem --}}
     @if(!empty($kopPath) && file_exists($kopPath))
@@ -255,6 +277,45 @@
         </tr>
     </table>
 
+    {{-- Tabel Data Donasi Masuk (Khusus Alokasi Rutin Kelompok dengan Donasi pada Semester Terkait) --}}
+    @if(!empty($donasiMasukKelompok['rows']))
+        <div class="section-title">
+            Data Donasi Masuk
+            @if(!empty($donasiMasukKelompok['periode_label']))
+                <span style="font-weight: 500; text-transform: none; color: #475569;">({{ $donasiMasukKelompok['periode_label'] }})</span>
+            @endif
+        </div>
+        <table class="content-table donasi-table">
+            <thead>
+                <tr>
+                    <th style="width: 28px;" class="text-center">No</th>
+                    <th>Nama Donatur</th>
+                    <th style="width: 110px;" class="text-right">Besaran Bulanan</th>
+                    <th style="width: 82px;" class="text-center">Jumlah Bulan</th>
+                    <th style="width: 115px;" class="text-right">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                @php $noDonasi = 1; @endphp
+                @foreach($donasiMasukKelompok['rows'] as $donasiRow)
+                <tr>
+                    <td class="text-center">{{ $noDonasi++ }}</td>
+                    <td>{{ $donasiRow['nama_donatur'] }}</td>
+                    <td class="text-right">Rp {{ number_format($donasiRow['besaran_bulanan'], 0, ',', '.') }}</td>
+                    <td class="text-center">{{ $donasiRow['jumlah_bulan'] }} Bulan</td>
+                    <td class="text-right">Rp {{ number_format($donasiRow['total'], 0, ',', '.') }}</td>
+                </tr>
+                @endforeach
+                <tr style="background-color: #f8fafc; font-weight: bold;">
+                    <td colspan="4" class="text-right" style="padding-right: 10px;">TOTAL DONASI MASUK:</td>
+                    <td class="text-right" style="font-size: 9pt; color: #0f172a;">Rp {{ number_format($donasiMasukKelompok['total'], 0, ',', '.') }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="section-title">Rincian Penyaluran Beasiswa</div>
+    @endif
+
     {{-- Tabel Komponen Penyaluran (Tanpa Kolom Keterangan, Tanpa Baris Surplus) --}}
     <table class="content-table">
         <thead>
@@ -274,11 +335,7 @@
                     <strong>{{ $item->nama_komponen }}</strong>
                 </td>
                 <td>
-                    @if($item->bulan)
-                        Bulan {{ $item->bulan }} {{ $item->tahun ?? '' }}
-                    @else
-                        -
-                    @endif
+                    {{ \App\Modules\BeasiswaOta\Services\OtaDocumentService::formatDetailPeriode($item, $alokasi) }}
                 </td>
                 <td class="text-right font-medium">Rp {{ number_format($item->nominal, 0, ',', '.') }}</td>
             </tr>

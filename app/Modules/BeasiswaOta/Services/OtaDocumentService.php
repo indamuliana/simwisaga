@@ -5,7 +5,9 @@ namespace App\Modules\BeasiswaOta\Services;
 use App\Core\Services\QrCodeService;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\BeasiswaOta\Models\Alokasi;
+use App\Modules\BeasiswaOta\Models\AlokasiDetail;
 use App\Modules\BeasiswaOta\Models\DonasiMasuk;
+use App\Modules\BeasiswaOta\Models\KelompokAnggota;
 use App\Modules\BeasiswaOta\Models\OtaSetting;
 use App\Modules\Kepesantrenan\Models\PesantrenHafalanSiswa;
 use App\Modules\Kepesantrenan\Models\PesantrenSetoranHafalan;
@@ -236,6 +238,7 @@ class OtaDocumentService
         }
 
         $capaianSiswa = static::buildCapaianSiswa($alokasi);
+        $donasiMasukKelompok = static::buildDonasiMasukKelompok($alokasi);
 
         $data = [
             'school' => $school,
@@ -249,10 +252,237 @@ class OtaDocumentService
             'qrCodePng' => $qrCodePng,
             'kopPath' => $kopPath,
             'capaianSiswa' => $capaianSiswa,
+            'donasiMasukKelompok' => $donasiMasukKelompok,
         ];
 
         return Pdf::loadView('beasiswaota::pdf.kwitansi-penyaluran', $data)
             ->setPaper('A4', 'portrait');
+    }
+
+    /**
+     * Rekap data donasi masuk per donatur untuk periode semester alokasi rutin kelompok.
+     * Digunakan hanya pada PDF cetak kwitansi (tidak ditampilkan pada verifikasi QR publik).
+     */
+    public static function buildDonasiMasukKelompok(Alokasi $alokasi): array
+    {
+        $alokasi->loadMissing(['kelompok', 'semester.tahunAjaran', 'tahunAjaran']);
+
+        if ($alokasi->tipe_alokasi !== 'rutin_semester' || ! $alokasi->kelompok_id) {
+            return [
+                'rows' => [],
+                'total' => 0.0,
+                'periode_label' => null,
+            ];
+        }
+
+        $semester = $alokasi->semester;
+        $ta = $semester?->tahunAjaran ?? $alokasi->tahunAjaran;
+        $tahunAjaranId = $semester?->tahun_ajaran_id ?? $alokasi->tahun_ajaran_id;
+
+        if ($semester) {
+            $isGanjil = ! str_contains(strtolower((string) $semester->semester), 'genap');
+        } elseif ($alokasi->tanggal_alokasi) {
+            $isGanjil = ((int) $alokasi->tanggal_alokasi->month) >= 7;
+        } else {
+            $isGanjil = true;
+        }
+
+        $semesterYear = $alokasi->tanggal_alokasi?->year ?? (int) date('Y');
+        if ($ta && str_contains((string) $ta->nama, '/')) {
+            $parts = explode('/', (string) $ta->nama);
+            $parsedYear = $isGanjil ? (int) trim($parts[0]) : (int) trim($parts[1]);
+            if ($parsedYear > 0) {
+                $semesterYear = $parsedYear;
+            }
+        }
+
+        $months = $isGanjil ? [7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6];
+        $targetMonthKeys = array_map(fn (int $m) => sprintf('%04d-%02d', $semesterYear, $m), $months);
+        $periodeLabel = ($isGanjil ? 'Juli - Desember ' : 'Januari - Juni ') . $semesterYear;
+
+        $donasis = DonasiMasuk::with('donatur')
+            ->where('kelompok_id', $alokasi->kelompok_id)
+            ->when($tahunAjaranId, function ($q) use ($tahunAjaranId) {
+                $q->where(function ($sub) use ($tahunAjaranId) {
+                    $sub->where('tahun_ajaran_id', $tahunAjaranId)
+                        ->orWhereNull('tahun_ajaran_id');
+                });
+            })
+            ->orderBy('tanggal_donasi')
+            ->orderBy('id')
+            ->get();
+
+        $komitmenMap = KelompokAnggota::where('kelompok_id', $alokasi->kelompok_id)
+            ->pluck('nominal_komitmen', 'donatur_id')
+            ->map(fn ($v) => (float) $v)
+            ->all();
+
+        $grouped = [];
+
+        foreach ($donasis as $donasi) {
+            $nominal = (float) $donasi->nominal;
+            if ($nominal <= 0) {
+                continue;
+            }
+
+            $donaturId = (int) $donasi->donatur_id;
+            $donaturNama = $donasi->donatur?->nama ?? ('Donatur #' . $donaturId);
+
+            if (is_array($donasi->periode_bulan) && ! empty($donasi->periode_bulan)) {
+                $paidMonths = array_values(array_unique(array_map('strval', $donasi->periode_bulan)));
+                $totalTxMonths = count($paidMonths);
+                $matchedMonths = array_values(array_intersect($paidMonths, $targetMonthKeys));
+
+                if (empty($matchedMonths)) {
+                    continue;
+                }
+
+                $matchedCount = count($matchedMonths);
+                $portionNominal = ($matchedCount === $totalTxMonths)
+                    ? $nominal
+                    : round($nominal * ($matchedCount / $totalTxMonths), 2);
+
+                if (! isset($grouped[$donaturId])) {
+                    $grouped[$donaturId] = [
+                        'donatur_id' => $donaturId,
+                        'nama_donatur' => $donaturNama,
+                        'months' => [],
+                        'legacy_months' => 0,
+                        'total' => 0.0,
+                    ];
+                }
+
+                $grouped[$donaturId]['months'] = array_merge($grouped[$donaturId]['months'], $matchedMonths);
+                $grouped[$donaturId]['total'] += $portionNominal;
+            } else {
+                if ($tahunAjaranId && $donasi->tahun_ajaran_id && (int) $donasi->tahun_ajaran_id !== (int) $tahunAjaranId) {
+                    continue;
+                }
+
+                $txBulanCount = max(1, (int) ($donasi->jumlah_bulan ?? 1));
+
+                if ($txBulanCount > 6) {
+                    $portionMonths = $isGanjil
+                        ? min(6, $txBulanCount)
+                        : max(0, min(6, $txBulanCount - 6));
+
+                    if ($portionMonths <= 0) {
+                        continue;
+                    }
+
+                    $portionNominal = round($nominal * ($portionMonths / $txBulanCount), 2);
+                } else {
+                    if (! $donasi->tanggal_donasi) {
+                        continue;
+                    }
+
+                    $txIsGanjil = ((int) $donasi->tanggal_donasi->month) >= 7;
+                    $matchesTa = $tahunAjaranId && (int) $donasi->tahun_ajaran_id === (int) $tahunAjaranId;
+                    $matchesYear = (int) $donasi->tanggal_donasi->year === $semesterYear;
+
+                    if ($txIsGanjil !== $isGanjil || (! $matchesTa && ! $matchesYear)) {
+                        continue;
+                    }
+
+                    $portionMonths = $txBulanCount;
+                    $portionNominal = $nominal;
+                }
+
+                if (! isset($grouped[$donaturId])) {
+                    $grouped[$donaturId] = [
+                        'donatur_id' => $donaturId,
+                        'nama_donatur' => $donaturNama,
+                        'months' => [],
+                        'legacy_months' => 0,
+                        'total' => 0.0,
+                    ];
+                }
+
+                $grouped[$donaturId]['legacy_months'] += $portionMonths;
+                $grouped[$donaturId]['total'] += $portionNominal;
+            }
+        }
+
+        $rows = [];
+        foreach ($grouped as $donaturId => $entry) {
+            $total = round((float) $entry['total'], 2);
+            if ($total <= 0) {
+                continue;
+            }
+
+            $jumlahBulan = count(array_unique($entry['months'])) + (int) $entry['legacy_months'];
+            $jumlahBulan = max(1, $jumlahBulan);
+            $besaranBulanan = $jumlahBulan > 0
+                ? round($total / $jumlahBulan, 2)
+                : (float) ($komitmenMap[$donaturId] ?? $total);
+
+            $rows[] = [
+                'donatur_id' => $entry['donatur_id'],
+                'nama_donatur' => $entry['nama_donatur'],
+                'besaran_bulanan' => $besaranBulanan,
+                'jumlah_bulan' => $jumlahBulan,
+                'total' => $total,
+            ];
+        }
+
+        usort($rows, fn (array $a, array $b) => strcasecmp($a['nama_donatur'], $b['nama_donatur']));
+
+        return [
+            'rows' => $rows,
+            'total' => round(array_sum(array_column($rows, 'total')), 2),
+            'periode_label' => $periodeLabel,
+        ];
+    }
+
+    /**
+     * Format kolom Bulan / Periode untuk rincian alokasi beasiswa.
+     * Komponen non-bulanan (mis. Cicilan DSP) menampilkan rentang semester "Juli - Desember YYYY" atau "Januari - Juni YYYY".
+     */
+    public static function formatDetailPeriode(AlokasiDetail $item, ?Alokasi $alokasi = null): string
+    {
+        $bulan = trim((string) ($item->bulan ?? ''));
+
+        if ($bulan !== '') {
+            if (str_contains($bulan, '-') || str_starts_with(strtolower($bulan), 'bulan ')) {
+                if (preg_match('/\b\d{4}\b/', $bulan)) {
+                    return $bulan;
+                }
+
+                return $item->tahun ? "{$bulan} {$item->tahun}" : $bulan;
+            }
+
+            return trim("Bulan {$bulan} " . ($item->tahun ?? ''));
+        }
+
+        $alokasi = $alokasi ?? $item->alokasi;
+        if ($alokasi && $alokasi->semester_id) {
+            $alokasi->loadMissing('semester.tahunAjaran');
+        }
+
+        $semester = $alokasi?->semester;
+        if ($semester) {
+            $isGanjil = ! str_contains(strtolower((string) $semester->semester), 'genap');
+        } elseif ($alokasi?->tanggal_alokasi) {
+            $isGanjil = ((int) $alokasi->tanggal_alokasi->month) >= 7;
+        } else {
+            return '-';
+        }
+
+        $tahun = $item->tahun ? (int) $item->tahun : null;
+        if (! $tahun && $semester?->tahunAjaran && str_contains((string) $semester->tahunAjaran->nama, '/')) {
+            $parts = explode('/', (string) $semester->tahunAjaran->nama);
+            $parsedYear = $isGanjil ? (int) trim($parts[0]) : (int) trim($parts[1]);
+            if ($parsedYear > 0) {
+                $tahun = $parsedYear;
+            }
+        }
+        if (! $tahun && $alokasi?->tanggal_alokasi) {
+            $tahun = (int) $alokasi->tanggal_alokasi->year;
+        }
+
+        $range = $isGanjil ? 'Juli - Desember' : 'Januari - Juni';
+
+        return $tahun ? "{$range} {$tahun}" : $range;
     }
 
     /**

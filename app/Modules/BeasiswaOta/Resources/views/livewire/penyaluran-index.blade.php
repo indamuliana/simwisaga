@@ -197,9 +197,13 @@
                                             <span class="text-[10px] text-text-secondary uppercase">({{ $item['jenis_komponen'] }})</span>
                                         </td>
                                         <td class="py-2.5 px-3">
-                                            @if($item['bulan'])
+                                            @if(!empty($item['bulan']))
                                                 <span class="px-2 py-0.5 rounded bg-surface border border-border font-medium">
-                                                    Bulan {{ $item['bulan'] }}
+                                                    @if(str_contains((string) $item['bulan'], '-'))
+                                                        {{ trim($item['bulan'] . ' ' . ($item['tahun'] ?? '')) }}
+                                                    @else
+                                                        Bulan {{ $item['bulan'] }} {{ $item['tahun'] ?? '' }}
+                                                    @endif
                                                 </span>
                                             @else
                                                 <span class="text-text-secondary">1 Periode Semester</span>
@@ -431,8 +435,14 @@
                                 <td class="py-3.5 px-4">
                                     <div class="flex flex-wrap gap-1 max-w-xs">
                                         @foreach($a->details as $dtl)
+                                            @php
+                                                $dtlBulan = trim((string) ($dtl->bulan ?? ''));
+                                                $dtlPeriodeLabel = ($dtlBulan !== '' && !str_contains($dtlBulan, '-'))
+                                                    ? $dtlBulan
+                                                    : \App\Modules\BeasiswaOta\Services\OtaDocumentService::formatDetailPeriode($dtl, $a);
+                                            @endphp
                                             <span class="inline-block px-1.5 py-0.5 bg-surface-hover border border-border rounded text-[11px]">
-                                                {{ $dtl->nama_komponen }} {{ $dtl->bulan ? '('.$dtl->bulan.')' : '' }}
+                                                {{ $dtl->nama_komponen }} ({{ $dtlPeriodeLabel }})
                                             </span>
                                         @endforeach
                                     </div>

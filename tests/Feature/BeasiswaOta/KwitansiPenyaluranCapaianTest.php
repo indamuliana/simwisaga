@@ -9,9 +9,17 @@ use App\Modules\Akademik\Models\Mapel;
 use App\Modules\Akademik\Models\Rombel;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Models\TahunAjaran;
+use App\Modules\BeasiswaOta\Livewire\PenyaluranIndex;
 use App\Modules\BeasiswaOta\Models\Alokasi;
 use App\Modules\BeasiswaOta\Models\AlokasiDetail;
+use App\Modules\BeasiswaOta\Models\DonasiMasuk;
+use App\Modules\BeasiswaOta\Models\Donatur;
+use App\Modules\BeasiswaOta\Models\Kelompok;
+use App\Modules\BeasiswaOta\Models\KelompokAnggota;
+use App\Modules\BeasiswaOta\Models\KomponenBiaya;
+use App\Modules\BeasiswaOta\Models\SiswaPenerima;
 use App\Modules\BeasiswaOta\Services\OtaDocumentService;
+use Livewire\Livewire;
 use App\Modules\Kepegawaian\Models\Pegawai;
 use App\Modules\Kepegawaian\Models\PenugasanMengajar;
 use App\Modules\Kepesantrenan\Models\PesantrenHafalanSiswa;
@@ -407,5 +415,456 @@ class KwitansiPenyaluranCapaianTest extends TestCase
             $response->assertSee('An-Naba ayat 1-10 (10 Des 2026)');
             $response->assertSee('88,00 (Semester Ganjil 2026/2027)');
         }
+    }
+
+    public function test_format_detail_periode_for_legacy_null_bulan_and_semester_ranges(): void
+    {
+        $siswa = $this->createSiswa('Siswa DSP Legacy', $this->rombelXI);
+        $semGenap2026 = Semester::create([
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'semester' => 'genap',
+            'is_active' => false,
+        ]);
+
+        // 1. Semester Ganjil 2026/2027 dengan bulan = null (data lama)
+        $alokasiGanjil = $this->createAlokasi($siswa, $this->semGanjil2026, 'OTA-KW-DSP-GANJIL');
+        $dspGanjil = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGanjil->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => 2026,
+            'nominal' => 200000,
+        ]);
+        $lainnyaGanjil = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGanjil->id,
+            'jenis_komponen' => 'lainnya',
+            'nama_komponen' => 'Seragam',
+            'bulan' => null,
+            'tahun' => null,
+            'nominal' => 150000,
+        ]);
+        $sppGanjil = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGanjil->id,
+            'jenis_komponen' => 'spp',
+            'nama_komponen' => 'SPP Bulanan',
+            'bulan' => 'Juli',
+            'tahun' => 2026,
+            'nominal' => 200000,
+        ]);
+        $rangeAlreadySet = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGanjil->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP Baru',
+            'bulan' => 'Juli - Desember',
+            'tahun' => 2026,
+            'nominal' => 100000,
+        ]);
+
+        $this->assertSame('Juli - Desember 2026', OtaDocumentService::formatDetailPeriode($dspGanjil, $alokasiGanjil));
+        $this->assertSame('Juli - Desember 2026', OtaDocumentService::formatDetailPeriode($lainnyaGanjil, $alokasiGanjil));
+        $this->assertSame('Bulan Juli 2026', OtaDocumentService::formatDetailPeriode($sppGanjil, $alokasiGanjil));
+        $this->assertSame('Juli - Desember 2026', OtaDocumentService::formatDetailPeriode($rangeAlreadySet, $alokasiGanjil));
+
+        // Pastikan tampil di PDF kwitansi (dan tetap 1 halaman) serta halaman verifikasi QR
+        $pdf = OtaDocumentService::createKwitansiPenyaluranPdf($alokasiGanjil);
+        $this->assertSame(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+
+        $html = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasiGanjil->load('details'),
+            'terbilang' => OtaDocumentService::terbilang(650000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 28 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasiGanjil->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+        ])->render();
+
+        $this->assertStringContainsString('Juli - Desember 2026', $html);
+        $this->assertStringContainsString('Bulan Juli 2026', $html);
+        $this->assertStringNotContainsString('Bulan Juli - Desember', $html);
+
+        foreach (['beasiswa-ota.verifikasi-penyaluran', 'beasiswa-ota.v-kwitansi'] as $routeName) {
+            $response = $this->get(route($routeName, $alokasiGanjil->nomor_kwitansi));
+            $response->assertStatus(200);
+            $response->assertSee('Juli - Desember 2026');
+            $response->assertSee('Bulan Juli 2026');
+            $response->assertDontSee('Bulan Juli - Desember');
+        }
+
+        // 2. Semester Genap 2026/2027 (tahun null & tahun 2027)
+        $alokasiGenap = $this->createAlokasi($siswa, $semGenap2026, 'OTA-KW-DSP-GENAP');
+        $dspGenapNullYear = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGenap->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => null,
+            'nominal' => 200000,
+        ]);
+        $dspGenapWithYear = AlokasiDetail::create([
+            'alokasi_id' => $alokasiGenap->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => 2027,
+            'nominal' => 200000,
+        ]);
+
+        $this->assertSame('Januari - Juni 2027', OtaDocumentService::formatDetailPeriode($dspGenapNullYear, $alokasiGenap));
+        $this->assertSame('Januari - Juni 2027', OtaDocumentService::formatDetailPeriode($dspGenapWithYear, $alokasiGenap));
+
+        // 3. Fallback tanpa semester_id dari tanggal_alokasi
+        $alokasiInsNov = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-DSP-NOV26',
+            'tipe_alokasi' => 'insidental',
+            'siswa_id' => $siswa->id,
+            'semester_id' => null,
+            'tanggal_alokasi' => '2026-11-15',
+            'total_nominal' => 100000,
+        ]);
+        $dspInsNov = AlokasiDetail::create([
+            'alokasi_id' => $alokasiInsNov->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => null,
+            'nominal' => 100000,
+        ]);
+        $this->assertSame('Juli - Desember 2026', OtaDocumentService::formatDetailPeriode($dspInsNov, $alokasiInsNov));
+
+        $alokasiInsFeb = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-DSP-FEB27',
+            'tipe_alokasi' => 'insidental',
+            'siswa_id' => $siswa->id,
+            'semester_id' => null,
+            'tanggal_alokasi' => '2027-02-10',
+            'total_nominal' => 100000,
+        ]);
+        $dspInsFeb = AlokasiDetail::create([
+            'alokasi_id' => $alokasiInsFeb->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => null,
+            'nominal' => 100000,
+        ]);
+        $this->assertSame('Januari - Juni 2027', OtaDocumentService::formatDetailPeriode($dspInsFeb, $alokasiInsFeb));
+    }
+
+    public function test_penyaluran_index_sets_semester_month_range_for_dsp(): void
+    {
+        $this->actingAs($this->admin);
+
+        $semGenap2026 = Semester::create([
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'semester' => 'genap',
+            'is_active' => false,
+        ]);
+        $siswa = $this->createSiswa('Siswa Form DSP', $this->rombelXI);
+        $kelompok = Kelompok::create([
+            'kode_kelompok' => 'KLP-DSP-TEST',
+            'nama_kelompok' => 'Kelompok DSP Test',
+            'target_nominal' => 200000,
+            'is_aktif' => true,
+        ]);
+        $penerima = SiswaPenerima::create([
+            'siswa_id' => $siswa->id,
+            'kelompok_id' => $kelompok->id,
+            'status' => 'aktif',
+            'tanggal_mulai' => now()->toDateString(),
+        ]);
+        KomponenBiaya::create([
+            'siswa_penerima_id' => $penerima->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'nominal_per_bulan' => null,
+            'total_target_semester' => 200000,
+        ]);
+
+        // Riwayat alokasi lama dengan bulan = null
+        $alokasiLama = $this->createAlokasi($siswa, $this->semGanjil2026, 'OTA-KW-DSP-RIWAYAT');
+        AlokasiDetail::create([
+            'alokasi_id' => $alokasiLama->id,
+            'jenis_komponen' => 'dsp',
+            'nama_komponen' => 'Cicilan DSP',
+            'bulan' => null,
+            'tahun' => 2026,
+            'nominal' => 200000,
+        ]);
+
+        $lw = Livewire::test(PenyaluranIndex::class)
+            ->set('rutinSemesterId', $this->semGanjil2026->id)
+            ->set('rutinKelompokId', $kelompok->id);
+
+        $detailsGanjil = $lw->get('rutinDetails');
+        $this->assertSame('Juli - Desember', $detailsGanjil[0]['bulan']);
+        $this->assertSame(2026, $detailsGanjil[0]['tahun']);
+        $lw->assertSee('Juli - Desember 2026')
+            ->assertDontSee('Bulan Juli - Desember');
+
+        $lw->set('rutinSemesterId', $semGenap2026->id);
+        $detailsGenap = $lw->get('rutinDetails');
+        $this->assertSame('Januari - Juni', $detailsGenap[0]['bulan']);
+        $this->assertSame(2027, $detailsGenap[0]['tahun']);
+        $lw->assertSee('Januari - Juni 2027')
+            ->assertDontSee('Bulan Januari - Juni');
+
+        $lw->set('activeTab', 'riwayat')
+            ->assertSee('Cicilan DSP (Juli - Desember 2026)');
+    }
+
+    public function test_donasi_masuk_table_on_kwitansi_pdf_aggregates_per_semester_and_sits_above_penyaluran(): void
+    {
+        $siswa = $this->createSiswa('Siswa Rutin Donasi', $this->rombelXI);
+        $semGenap2026 = Semester::create([
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'semester' => 'genap',
+            'is_active' => false,
+        ]);
+        $kelompok = Kelompok::create([
+            'kode_kelompok' => 'KLP-DON-KW',
+            'nama_kelompok' => 'Kelompok Kwitansi Donasi',
+            'target_nominal' => 1500000,
+            'is_aktif' => true,
+        ]);
+
+        $donaturA = Donatur::create(['nama' => 'Ahmad Donatur', 'tipe' => 'rutin', 'is_aktif' => true]);
+        $donaturB = Donatur::create(['nama' => 'Budi Donatur', 'tipe' => 'rutin', 'is_aktif' => true]);
+        $donaturC = Donatur::create(['nama' => 'Citra Donatur', 'tipe' => 'rutin', 'is_aktif' => true]);
+
+        KelompokAnggota::create(['kelompok_id' => $kelompok->id, 'donatur_id' => $donaturA->id, 'nominal_komitmen' => 100000]);
+        KelompokAnggota::create(['kelompok_id' => $kelompok->id, 'donatur_id' => $donaturB->id, 'nominal_komitmen' => 150000]);
+        KelompokAnggota::create(['kelompok_id' => $kelompok->id, 'donatur_id' => $donaturC->id, 'nominal_komitmen' => 100000]);
+
+        // Donatur A: 2 kali transaksi di Semester Ganjil 2026/2027 (3 + 3 = 6 bulan, Rp 600.000)
+        DonasiMasuk::create([
+            'donatur_id' => $donaturA->id,
+            'kelompok_id' => $kelompok->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tipe_donatur' => 'rutin',
+            'tanggal_donasi' => '2026-07-10',
+            'nominal' => 300000,
+            'periode_bulan' => ['2026-07', '2026-08', '2026-09'],
+            'jumlah_bulan' => 3,
+        ]);
+        DonasiMasuk::create([
+            'donatur_id' => $donaturA->id,
+            'kelompok_id' => $kelompok->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tipe_donatur' => 'rutin',
+            'tanggal_donasi' => '2026-10-10',
+            'nominal' => 300000,
+            'periode_bulan' => ['2026-10', '2026-11', '2026-12'],
+            'jumlah_bulan' => 3,
+        ]);
+
+        // Donatur B: bayar 12 bulan sekaligus (porsi Ganjil 6 bulan Rp 900.000, porsi Genap 6 bulan Rp 900.000)
+        DonasiMasuk::create([
+            'donatur_id' => $donaturB->id,
+            'kelompok_id' => $kelompok->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tipe_donatur' => 'rutin',
+            'tanggal_donasi' => '2026-07-05',
+            'nominal' => 1800000,
+            'periode_bulan' => [
+                '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
+                '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06',
+            ],
+            'jumlah_bulan' => 12,
+        ]);
+
+        // Donatur C: hanya bayar Semester Genap 2026/2027 (6 bulan, Rp 600.000)
+        DonasiMasuk::create([
+            'donatur_id' => $donaturC->id,
+            'kelompok_id' => $kelompok->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tipe_donatur' => 'rutin',
+            'tanggal_donasi' => '2027-01-10',
+            'nominal' => 600000,
+            'periode_bulan' => ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06'],
+            'jumlah_bulan' => 6,
+        ]);
+
+        // Kwitansi Semester Ganjil
+        $alokasiGanjil = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-DON-GANJIL',
+            'tipe_alokasi' => 'rutin_semester',
+            'kelompok_id' => $kelompok->id,
+            'siswa_id' => $siswa->id,
+            'semester_id' => $this->semGanjil2026->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tanggal_alokasi' => '2026-12-20',
+            'total_nominal' => 1500000,
+        ]);
+        AlokasiDetail::create([
+            'alokasi_id' => $alokasiGanjil->id,
+            'jenis_komponen' => 'spp',
+            'nama_komponen' => 'SPP Bulanan',
+            'bulan' => 'Juli',
+            'tahun' => 2026,
+            'nominal' => 1500000,
+        ]);
+
+        $rekapGanjil = OtaDocumentService::buildDonasiMasukKelompok($alokasiGanjil);
+        $this->assertSame('Juli - Desember 2026', $rekapGanjil['periode_label']);
+        $this->assertCount(2, $rekapGanjil['rows']);
+        $this->assertSame('Ahmad Donatur', $rekapGanjil['rows'][0]['nama_donatur']);
+        $this->assertEquals(100000.0, $rekapGanjil['rows'][0]['besaran_bulanan']);
+        $this->assertSame(6, $rekapGanjil['rows'][0]['jumlah_bulan']);
+        $this->assertEquals(600000.0, $rekapGanjil['rows'][0]['total']);
+        $this->assertSame('Budi Donatur', $rekapGanjil['rows'][1]['nama_donatur']);
+        $this->assertEquals(150000.0, $rekapGanjil['rows'][1]['besaran_bulanan']);
+        $this->assertSame(6, $rekapGanjil['rows'][1]['jumlah_bulan']);
+        $this->assertEquals(900000.0, $rekapGanjil['rows'][1]['total']);
+        $this->assertEquals(1500000.0, $rekapGanjil['total']);
+
+        // Render HTML kwitansi Ganjil & cek posisi di atas tabel penyaluran
+        $html = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasiGanjil->load('details'),
+            'terbilang' => OtaDocumentService::terbilang(1500000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 20 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasiGanjil->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+            'donasiMasukKelompok' => $rekapGanjil,
+        ])->render();
+
+        $this->assertStringContainsString('Data Donasi Masuk', $html);
+        $this->assertStringContainsString('Nama Donatur', $html);
+        $this->assertStringContainsString('Besaran Bulanan', $html);
+        $this->assertStringContainsString('Jumlah Bulan', $html);
+        $this->assertStringContainsString('TOTAL DONASI MASUK:', $html);
+        $this->assertStringContainsString('Ahmad Donatur', $html);
+        $this->assertStringContainsString('Budi Donatur', $html);
+        $this->assertStringNotContainsString('Citra Donatur', $html);
+        $this->assertStringContainsString('Rincian Penyaluran Beasiswa', $html);
+        $this->assertLessThan(strpos($html, '<th>Komponen</th>'), strpos($html, 'Data Donasi Masuk'));
+
+        // Pastikan PDF berhasil dirender & route cetak return 200 PDF
+        $pdf = OtaDocumentService::createKwitansiPenyaluranPdf($alokasiGanjil);
+        $this->assertGreaterThanOrEqual(1, $pdf->getDomPDF()->getCanvas()->get_page_count());
+
+        $this->actingAs($this->admin);
+        $response = $this->get(route('beasiswa-ota.cetak.kwitansi', $alokasiGanjil->id));
+        $response->assertStatus(200);
+        $response->assertHeader('Content-Type', 'application/pdf');
+
+        // Halaman publik verifikasi QR tidak boleh menampilkan tabel Data Donasi Masuk / nama donatur
+        foreach (['beasiswa-ota.verifikasi-penyaluran', 'beasiswa-ota.v-kwitansi'] as $routeName) {
+            $pubResp = $this->get(route($routeName, $alokasiGanjil->nomor_kwitansi));
+            $pubResp->assertStatus(200);
+            $pubResp->assertDontSee('Data Donasi Masuk');
+            $pubResp->assertDontSee('Ahmad Donatur');
+            $pubResp->assertDontSee('Budi Donatur');
+        }
+
+        // Kwitansi Semester Genap: Donatur B (porsi 6 bln Rp 900.000) + Donatur C (6 bln Rp 600.000)
+        $alokasiGenap = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-DON-GENAP',
+            'tipe_alokasi' => 'rutin_semester',
+            'kelompok_id' => $kelompok->id,
+            'siswa_id' => $siswa->id,
+            'semester_id' => $semGenap2026->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tanggal_alokasi' => '2027-02-20',
+            'total_nominal' => 1500000,
+        ]);
+        $rekapGenap = OtaDocumentService::buildDonasiMasukKelompok($alokasiGenap);
+        $this->assertSame('Januari - Juni 2027', $rekapGenap['periode_label']);
+        $this->assertCount(2, $rekapGenap['rows']);
+        $this->assertSame('Budi Donatur', $rekapGenap['rows'][0]['nama_donatur']);
+        $this->assertEquals(900000.0, $rekapGenap['rows'][0]['total']);
+        $this->assertSame('Citra Donatur', $rekapGenap['rows'][1]['nama_donatur']);
+        $this->assertEquals(600000.0, $rekapGenap['rows'][1]['total']);
+        $this->assertEquals(1500000.0, $rekapGenap['total']);
+    }
+
+    public function test_donasi_masuk_table_handles_legacy_12_month_and_hides_on_incidental(): void
+    {
+        $siswa = $this->createSiswa('Siswa Legacy Donasi', $this->rombelXI);
+        $semGenap2026 = Semester::create([
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'semester' => 'genap',
+            'is_active' => false,
+        ]);
+        $kelompok = Kelompok::create([
+            'kode_kelompok' => 'KLP-DON-LEG',
+            'nama_kelompok' => 'Kelompok Legacy Donasi',
+            'target_nominal' => 1200000,
+            'is_aktif' => true,
+        ]);
+        $donatur = Donatur::create(['nama' => 'Dedi Legacy', 'tipe' => 'rutin', 'is_aktif' => true]);
+
+        DonasiMasuk::create([
+            'donatur_id' => $donatur->id,
+            'kelompok_id' => $kelompok->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tipe_donatur' => 'rutin',
+            'tanggal_donasi' => '2026-07-01',
+            'nominal' => 1200000,
+            'periode_bulan' => null,
+            'jumlah_bulan' => 12,
+        ]);
+
+        $alokasiGanjil = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-LEG-GANJIL',
+            'tipe_alokasi' => 'rutin_semester',
+            'kelompok_id' => $kelompok->id,
+            'siswa_id' => $siswa->id,
+            'semester_id' => $this->semGanjil2026->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tanggal_alokasi' => '2026-12-01',
+            'total_nominal' => 600000,
+        ]);
+        $rekapGanjil = OtaDocumentService::buildDonasiMasukKelompok($alokasiGanjil);
+        $this->assertCount(1, $rekapGanjil['rows']);
+        $this->assertSame(6, $rekapGanjil['rows'][0]['jumlah_bulan']);
+        $this->assertEquals(100000.0, $rekapGanjil['rows'][0]['besaran_bulanan']);
+        $this->assertEquals(600000.0, $rekapGanjil['rows'][0]['total']);
+
+        $alokasiGenap = Alokasi::create([
+            'nomor_kwitansi' => 'OTA-KW-LEG-GENAP',
+            'tipe_alokasi' => 'rutin_semester',
+            'kelompok_id' => $kelompok->id,
+            'siswa_id' => $siswa->id,
+            'semester_id' => $semGenap2026->id,
+            'tahun_ajaran_id' => $this->ta2026->id,
+            'tanggal_alokasi' => '2027-02-01',
+            'total_nominal' => 600000,
+        ]);
+        $rekapGenap = OtaDocumentService::buildDonasiMasukKelompok($alokasiGenap);
+        $this->assertCount(1, $rekapGenap['rows']);
+        $this->assertSame(6, $rekapGenap['rows'][0]['jumlah_bulan']);
+        $this->assertEquals(600000.0, $rekapGenap['rows'][0]['total']);
+
+        // Alokasi insidental: tabel disembunyikan
+        $alokasiIns = $this->createAlokasi($siswa, $this->semGanjil2026, 'OTA-KW-INS-HIDE');
+        $rekapIns = OtaDocumentService::buildDonasiMasukKelompok($alokasiIns);
+        $this->assertEmpty($rekapIns['rows']);
+
+        $htmlIns = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasiIns->load('details'),
+            'terbilang' => OtaDocumentService::terbilang(200000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 28 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasiIns->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+            'donasiMasukKelompok' => $rekapIns,
+        ])->render();
+
+        $this->assertStringNotContainsString('Data Donasi Masuk', $htmlIns);
+        $this->assertStringNotContainsString('TOTAL DONASI MASUK:', $htmlIns);
     }
 }

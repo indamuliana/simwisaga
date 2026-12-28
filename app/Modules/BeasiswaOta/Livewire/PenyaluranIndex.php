@@ -132,7 +132,7 @@ class PenyaluranIndex extends Component
                     'komponen_biaya_id' => $kmp->id,
                     'jenis_komponen' => $kmp->jenis_komponen,
                     'nama_komponen' => $kmp->nama_komponen,
-                    'bulan' => null,
+                    'bulan' => $isGanjil ? 'Juli - Desember' : 'Januari - Juni',
                     'tahun' => $tahun,
                     'nominal' => (float) $kmp->total_target_semester,
                     'selected' => true,
@@ -368,7 +368,7 @@ class PenyaluranIndex extends Component
 
         $semesters = Semester::with('tahunAjaran')->orderByDesc('id')->get();
 
-        $alokasis = Alokasi::with(['siswa.rombel', 'kelompok', 'semester', 'details'])
+        $alokasis = Alokasi::with(['siswa.rombel', 'kelompok', 'semester.tahunAjaran', 'details'])
             ->latest('tanggal_alokasi')
             ->latest('id')
             ->paginate(15);

@@ -125,7 +125,7 @@
                             <tr>
                                 <td class="py-2 px-3 font-semibold text-slate-800">{{ $item->nama_komponen }}</td>
                                 <td class="py-2 px-3 text-slate-600">
-                                    {{ $item->bulan ? 'Bulan ' . $item->bulan . ' ' . ($item->tahun ?? '') : '-' }}
+                                    {{ \App\Modules\BeasiswaOta\Services\OtaDocumentService::formatDetailPeriode($item, $alokasi) }}
                                 </td>
                                 <td class="py-2 px-3 text-right font-medium text-slate-900">
                                     Rp {{ number_format($item->nominal, 0, ',', '.') }}
