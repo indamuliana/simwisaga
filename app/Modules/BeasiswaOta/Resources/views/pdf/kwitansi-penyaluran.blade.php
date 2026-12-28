@@ -17,7 +17,7 @@
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
             font-size: 9pt;
             line-height: 1.35;
-            color: #1e293b;
+            color: #000000;
             margin: 0;
             padding: 0;
         }
@@ -30,9 +30,7 @@
         }
         .kop-image {
             display: block;
-            margin: 0 auto;
-            max-width: 100%;
-            max-height: 86px;
+            width: 100%;
             height: auto;
         }
 
@@ -47,12 +45,12 @@
             text-transform: uppercase;
             letter-spacing: 0.5px;
             margin: 0;
-            color: #0f172a;
+            color: #000000;
         }
         .doc-nomor {
             font-size: 8.5pt;
             font-family: 'Courier New', Courier, monospace;
-            color: #334155;
+            color: #000000;
             margin-top: 2px;
             font-weight: bold;
         }
@@ -67,16 +65,17 @@
             padding: 3px 2px;
             vertical-align: top;
             font-size: 9pt;
+            color: #000000;
         }
         .label-col {
             width: 135px;
-            color: #334155;
+            color: #000000;
             font-weight: 600;
         }
         .colon-col {
             width: 8px;
             text-align: center;
-            color: #334155;
+            color: #000000;
             font-weight: bold;
         }
 
@@ -93,9 +92,10 @@
             page-break-inside: avoid;
         }
         .content-table th, .content-table td {
-            border: 1px solid #cbd5e1;
+            border: 1px solid #333333;
             padding: 5px 8px;
             font-size: 8.5pt;
+            color: #000000;
         }
         .capaian-table {
             page-break-inside: avoid;
@@ -109,18 +109,18 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.3px;
-            color: #0f172a;
+            color: #000000;
             margin-bottom: 4px;
             page-break-after: avoid;
         }
         .content-table th {
-            background-color: #f1f5f9;
+            background-color: #f2f2f2;
             font-weight: 700;
             text-align: left;
             text-transform: uppercase;
             font-size: 8pt;
             letter-spacing: 0.3px;
-            color: #1e293b;
+            color: #000000;
         }
         .text-right {
             text-align: right;
@@ -130,12 +130,13 @@
         }
 
         .amount-box {
-            background-color: #f8fafc;
-            border: 1.5px solid #0f172a;
+            background-color: #ffffff;
+            border: 1.5px solid #000000;
             padding: 6px 12px;
             margin-bottom: 10px;
             border-radius: 4px;
             page-break-inside: avoid;
+            color: #000000;
         }
 
         .capaian-section {
@@ -147,8 +148,29 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.3px;
-            color: #0f172a;
+            color: #000000;
             margin-bottom: 4px;
+        }
+        .hafalan-summary {
+            color: #000000;
+            line-height: 1.35;
+            margin-bottom: 2px;
+        }
+        .hafalan-list {
+            margin-top: 2px;
+            margin-bottom: 2px;
+        }
+        .hafalan-item {
+            color: #000000;
+            line-height: 1.35;
+            margin-bottom: 2px;
+            padding-left: 4px;
+        }
+        .hafalan-latest {
+            color: #000000;
+            line-height: 1.35;
+            margin-top: 2px;
+            font-style: italic;
         }
 
         /* Tabel Tanda Tangan: 3 Kolom Sejajar Sempurna */
@@ -164,16 +186,17 @@
             width: 33.33%;
             font-size: 8.5pt;
             padding: 0 6px;
+            color: #000000;
         }
         .sig-date {
-            color: #334155;
+            color: #000000;
             font-size: 8.5pt;
             font-weight: 500;
             margin-bottom: 4px;
         }
         .sig-title {
             font-weight: 600;
-            color: #1e293b;
+            color: #000000;
             padding-bottom: 4px;
         }
         .sign-space {
@@ -193,7 +216,7 @@
         }
         .qr-hint {
             font-size: 6pt;
-            color: #64748b;
+            color: #000000;
             letter-spacing: 0.3px;
             margin-top: 1px;
             margin-bottom: 2px;
@@ -203,21 +226,21 @@
         .signer-name {
             font-weight: bold;
             text-decoration: underline;
-            color: #0f172a;
+            color: #000000;
             font-size: 9pt;
             padding-top: 4px;
         }
         .signer-title {
             font-size: 8pt;
-            color: #64748b;
+            color: #000000;
             margin-top: 1px;
         }
         .doc-footer {
-            border-top: 1px dashed #e2e8f0;
+            border-top: 1px dashed #666666;
             margin-top: 12px;
             padding-top: 3px;
             font-size: 7pt;
-            color: #94a3b8;
+            color: #000000;
             text-align: center;
         }
     </style>
@@ -283,7 +306,7 @@
         <div class="section-title">
             Data Donasi Masuk
             @if(!empty($donasiMasukKelompok['periode_label']))
-                <span style="font-weight: 500; text-transform: none; color: #475569;">({{ $donasiMasukKelompok['periode_label'] }})</span>
+                <span style="font-weight: 500; text-transform: none; color: #000000;">({{ $donasiMasukKelompok['periode_label'] }})</span>
             @endif
         </div>
         <table class="content-table donasi-table">
@@ -307,9 +330,9 @@
                     <td class="text-right">Rp {{ number_format($donasiRow['total'], 0, ',', '.') }}</td>
                 </tr>
                 @endforeach
-                <tr style="background-color: #f8fafc; font-weight: bold;">
+                <tr style="background-color: #f2f2f2; font-weight: bold;">
                     <td colspan="4" class="text-right" style="padding-right: 10px;">TOTAL DONASI MASUK:</td>
-                    <td class="text-right" style="font-size: 9pt; color: #0f172a;">Rp {{ number_format($donasiMasukKelompok['total'], 0, ',', '.') }}</td>
+                    <td class="text-right" style="font-size: 9pt; color: #000000;">Rp {{ number_format($donasiMasukKelompok['total'], 0, ',', '.') }}</td>
                 </tr>
             </tbody>
         </table>
@@ -341,23 +364,23 @@
                 <td class="text-right font-medium">Rp {{ number_format($item->nominal, 0, ',', '.') }}</td>
             </tr>
             @endforeach
-            <tr style="background-color: #f8fafc; font-weight: bold;">
+            <tr style="background-color: #f2f2f2; font-weight: bold;">
                 <td colspan="3" class="text-right" style="padding-right: 10px;">TOTAL DISALURKAN KE SISWA:</td>
-                <td class="text-right" style="font-size: 9.5pt; color: #0f172a;">Rp {{ number_format($alokasi->total_nominal, 0, ',', '.') }}</td>
+                <td class="text-right" style="font-size: 9.5pt; color: #000000;">Rp {{ number_format($alokasi->total_nominal, 0, ',', '.') }}</td>
             </tr>
         </tbody>
     </table>
 
     {{-- Kotak Total Dana Penyaluran & Terbilang --}}
     <div class="amount-box">
-        <div style="font-size: 11pt; font-weight: 800; color: #0f172a;">
+        <div style="font-size: 11pt; font-weight: 800; color: #000000;">
             Total Dana Penyaluran: Rp {{ number_format($alokasi->total_nominal, 0, ',', '.') }},-
         </div>
-        <div style="font-style: italic; color: #334155; margin-top: 2px; font-size: 8.5pt;">
+        <div style="font-style: italic; color: #000000; margin-top: 2px; font-size: 8.5pt;">
             # Terbilang: {{ $terbilang }} #
         </div>
         @if(!empty($alokasi->catatan))
-        <div style="font-size: 8pt; color: #475569; margin-top: 3px; font-style: italic;">
+        <div style="font-size: 8pt; color: #000000; margin-top: 3px; font-style: italic;">
             Catatan: {{ $alokasi->catatan }}
         </div>
         @endif
@@ -378,7 +401,25 @@
                 <tr>
                     <td class="text-center">1</td>
                     <td><strong>{{ $capaianSiswa['hafalan']['jenis'] }}</strong></td>
-                    <td>{{ $capaianSiswa['hafalan']['keterangan'] }}</td>
+                    <td>
+                        @if(!empty($capaianSiswa['hafalan']['has_data']))
+                            @if(!empty($capaianSiswa['hafalan']['summary']))
+                                <div class="hafalan-summary"><strong>{{ $capaianSiswa['hafalan']['summary'] }}</strong></div>
+                            @endif
+                            @if(!empty($capaianSiswa['hafalan']['per_juz']))
+                                <div class="hafalan-list">
+                                    @foreach($capaianSiswa['hafalan']['per_juz'] as $juzItem)
+                                        <div class="hafalan-item">&bull; {{ $juzItem['text'] }}</div>
+                                    @endforeach
+                                </div>
+                            @endif
+                            @if(!empty($capaianSiswa['hafalan']['latest_setoran']))
+                                <div class="hafalan-latest">{{ $capaianSiswa['hafalan']['latest_setoran'] }}</div>
+                            @endif
+                        @else
+                            {{ $capaianSiswa['hafalan']['keterangan'] }}
+                        @endif
+                    </td>
                 </tr>
                 <tr>
                     <td class="text-center">2</td>

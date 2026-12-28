@@ -153,9 +153,29 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr>
-                                <td class="py-2 px-3 text-center text-slate-600">1</td>
-                                <td class="py-2 px-3 font-semibold text-slate-800">{{ $capaianSiswa['hafalan']['jenis'] }}</td>
-                                <td class="py-2 px-3 text-slate-700">{{ $capaianSiswa['hafalan']['keterangan'] }}</td>
+                                <td class="py-2 px-3 text-center text-slate-600 align-top">1</td>
+                                <td class="py-2 px-3 font-semibold text-slate-800 align-top">{{ $capaianSiswa['hafalan']['jenis'] }}</td>
+                                <td class="py-2 px-3 text-slate-700">
+                                    @if(!empty($capaianSiswa['hafalan']['has_data']))
+                                        <div class="space-y-1">
+                                            @if(!empty($capaianSiswa['hafalan']['summary']))
+                                                <div class="font-semibold text-slate-900">{{ $capaianSiswa['hafalan']['summary'] }}</div>
+                                            @endif
+                                            @if(!empty($capaianSiswa['hafalan']['per_juz']))
+                                                <div class="space-y-0.5 pl-1">
+                                                    @foreach($capaianSiswa['hafalan']['per_juz'] as $juzItem)
+                                                        <div>&bull; {{ $juzItem['text'] }}</div>
+                                                    @endforeach
+                                                </div>
+                                            @endif
+                                            @if(!empty($capaianSiswa['hafalan']['latest_setoran']))
+                                                <div class="text-[11px] text-slate-600 italic">{{ $capaianSiswa['hafalan']['latest_setoran'] }}</div>
+                                            @endif
+                                        </div>
+                                    @else
+                                        {{ $capaianSiswa['hafalan']['keterangan'] }}
+                                    @endif
+                                </td>
                             </tr>
                             <tr>
                                 <td class="py-2 px-3 text-center text-slate-600">2</td>

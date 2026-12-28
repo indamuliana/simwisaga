@@ -252,10 +252,12 @@ class KwitansiPenyaluranCapaianTest extends TestCase
         $capaian = OtaDocumentService::buildCapaianSiswa($alokasi);
 
         $this->assertTrue($capaian['hafalan']['has_data']);
-        $this->assertSame(
-            '0,07 Juz (15 Ayat) • Terakhir: QS. Al-Mulk ayat 6-15 (12 Des 2026)',
-            $capaian['hafalan']['keterangan']
-        );
+        $this->assertSame(0, $capaian['hafalan']['juz_tuntas_count']);
+        $this->assertSame(15, $capaian['hafalan']['total_ayat']);
+        $this->assertSame('Total: 15 Ayat (Belum mencapai 1 Juz)', $capaian['hafalan']['summary']);
+        $this->assertCount(1, $capaian['hafalan']['per_juz']);
+        $this->assertSame('Juz 29 (15/431 ayat): QS. Al-Mulk (15 ayat)', $capaian['hafalan']['per_juz'][0]['text']);
+        $this->assertSame('Setoran terakhir: QS. Al-Mulk ayat 6-15 (12 Des 2026)', $capaian['hafalan']['latest_setoran']);
     }
 
     public function test_capaian_hafalan_single_ayat_and_fallback_without_setoran(): void
@@ -296,17 +298,15 @@ class KwitansiPenyaluranCapaianTest extends TestCase
 
         $alokasiA = $this->createAlokasi($siswaA, $this->semGanjil2026, 'OTA-KW-CAP-HAF2');
         $capaianA = OtaDocumentService::buildCapaianSiswa($alokasiA);
-        $this->assertSame(
-            '0,00 Juz (1 Ayat) • Terakhir: QS. Al-Ikhlas ayat 1 (01 Des 2026)',
-            $capaianA['hafalan']['keterangan']
-        );
+        $this->assertSame('Total: 1 Ayat (Belum mencapai 1 Juz)', $capaianA['hafalan']['summary']);
+        $this->assertSame('Juz 30 (1/564 ayat): QS. Al-Ikhlas (1 ayat)', $capaianA['hafalan']['per_juz'][0]['text']);
+        $this->assertSame('Setoran terakhir: QS. Al-Ikhlas ayat 1 (01 Des 2026)', $capaianA['hafalan']['latest_setoran']);
 
         $alokasiB = $this->createAlokasi($siswaB, $this->semGanjil2026, 'OTA-KW-CAP-HAF3');
         $capaianB = OtaDocumentService::buildCapaianSiswa($alokasiB);
-        $this->assertSame(
-            '0,00 Juz (1 Ayat) • Terakhir: QS. Al-Ikhlas ayat 2 (03 Des 2026)',
-            $capaianB['hafalan']['keterangan']
-        );
+        $this->assertSame('Total: 1 Ayat (Belum mencapai 1 Juz)', $capaianB['hafalan']['summary']);
+        $this->assertSame('Juz 30 (1/564 ayat): QS. Al-Ikhlas (1 ayat)', $capaianB['hafalan']['per_juz'][0]['text']);
+        $this->assertSame('Setoran terakhir: QS. Al-Ikhlas ayat 2 (03 Des 2026)', $capaianB['hafalan']['latest_setoran']);
     }
 
     public function test_rapor_average_uses_alokasi_semester_when_available(): void
@@ -412,7 +412,9 @@ class KwitansiPenyaluranCapaianTest extends TestCase
             $response->assertSee('Capaian Akademik dan Non-Akademik');
             $response->assertSee('Capaian Hafalan');
             $response->assertSee('Rata-rata Nilai Rapor');
-            $response->assertSee('An-Naba ayat 1-10 (10 Des 2026)');
+            $response->assertSee('Total: 1 Ayat (Belum mencapai 1 Juz)');
+            $response->assertSee('Juz 30 (1/564 ayat): QS. An-Naba (1 ayat)');
+            $response->assertSee('Setoran terakhir: QS. An-Naba ayat 1-10 (10 Des 2026)');
             $response->assertSee('88,00 (Semester Ganjil 2026/2027)');
         }
     }
@@ -956,6 +958,9 @@ class KwitansiPenyaluranCapaianTest extends TestCase
             'kopPath' => null,
         ])->render();
 
+        $this->assertMatchesRegularExpression('/\.kop-image\s*\{[^}]*width:\s*100%;/s', $html);
+        $this->assertMatchesRegularExpression('/\.kop-image\s*\{[^}]*height:\s*auto;/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/\.kop-image\s*\{[^}]*max-height:/s', $html);
         $this->assertMatchesRegularExpression('/\.content-table\s*\{[^}]*page-break-inside:\s*auto;/s', $html);
         $this->assertMatchesRegularExpression('/\.content-table\s+thead\s*\{[^}]*display:\s*table-header-group;/s', $html);
         $this->assertMatchesRegularExpression('/\.section-title\s*\{[^}]*page-break-after:\s*avoid;/s', $html);
@@ -983,5 +988,99 @@ class KwitansiPenyaluranCapaianTest extends TestCase
             $headerOccurrences,
             "Header tabel KOMPONEN harus berulang di halaman lanjutan (terdeteksi {$headerOccurrences} kali pada {$pageCount} halaman)."
         );
+    }
+
+    public function test_capaian_hafalan_detailed_per_juz_with_completed_and_partial_juz(): void
+    {
+        $siswa = $this->createSiswa('Hafidz Rinci', $this->rombelXI);
+
+        QuranSurah::create(['nomor_surah' => 1, 'nama_latin' => 'Al-Fatihah', 'jumlah_ayat' => 7]);
+        QuranSurah::create(['nomor_surah' => 2, 'nama_latin' => 'Al-Baqarah', 'jumlah_ayat' => 286]);
+        QuranSurah::create(['nomor_surah' => 78, 'nama_latin' => "An-Naba'", 'jumlah_ayat' => 40]);
+        QuranSurah::create(['nomor_surah' => 112, 'nama_latin' => 'Al-Ikhlas', 'jumlah_ayat' => 4]);
+
+        $now = now()->toDateTimeString();
+        $rows = [];
+        // Tuntas Juz 1: Al-Fatihah 1-7 + Al-Baqarah 1-141 (148 ayat)
+        for ($a = 1; $a <= 7; $a++) {
+            $rows[] = ['siswa_id' => $siswa->id, 'surah_id' => 1, 'ayat_number' => $a, 'tanggal_hafal' => '2026-10-01', 'status' => 'lancar', 'created_at' => $now, 'updated_at' => $now];
+        }
+        for ($a = 1; $a <= 141; $a++) {
+            $rows[] = ['siswa_id' => $siswa->id, 'surah_id' => 2, 'ayat_number' => $a, 'tanggal_hafal' => '2026-11-01', 'status' => 'lancar', 'created_at' => $now, 'updated_at' => $now];
+        }
+        // Sebagian Juz 2: Al-Baqarah 142-161 (20 ayat)
+        for ($a = 142; $a <= 161; $a++) {
+            $rows[] = ['siswa_id' => $siswa->id, 'surah_id' => 2, 'ayat_number' => $a, 'tanggal_hafal' => '2026-11-20', 'status' => 'lancar', 'created_at' => $now, 'updated_at' => $now];
+        }
+        // Sebagian Juz 30: An-Naba' 1-40 + Al-Ikhlas 1-4 (44 ayat)
+        for ($a = 1; $a <= 40; $a++) {
+            $rows[] = ['siswa_id' => $siswa->id, 'surah_id' => 78, 'ayat_number' => $a, 'tanggal_hafal' => '2026-12-01', 'status' => 'lancar', 'created_at' => $now, 'updated_at' => $now];
+        }
+        for ($a = 1; $a <= 4; $a++) {
+            $rows[] = ['siswa_id' => $siswa->id, 'surah_id' => 112, 'ayat_number' => $a, 'tanggal_hafal' => '2026-12-10', 'status' => 'lancar', 'created_at' => $now, 'updated_at' => $now];
+        }
+        PesantrenHafalanSiswa::insert($rows);
+
+        $alokasi = $this->createAlokasi($siswa, $this->semGanjil2026, 'OTA-KW-HAF-RINCI');
+        $capaian = OtaDocumentService::buildCapaianSiswa($alokasi);
+
+        $this->assertTrue($capaian['hafalan']['has_data']);
+        $this->assertSame(1, $capaian['hafalan']['juz_tuntas_count']);
+        $this->assertSame(212, $capaian['hafalan']['total_ayat']);
+        $this->assertSame('Total: 1 Juz Tuntas (212 Ayat)', $capaian['hafalan']['summary']);
+        $this->assertCount(3, $capaian['hafalan']['per_juz']);
+        $this->assertSame('Juz 1: Tuntas (148 ayat)', $capaian['hafalan']['per_juz'][0]['text']);
+        $this->assertSame('Juz 2 (20/111 ayat): QS. Al-Baqarah (20 ayat)', $capaian['hafalan']['per_juz'][1]['text']);
+        $this->assertSame("Juz 30 (44/564 ayat): QS. An-Naba' (40 ayat), QS. Al-Ikhlas (4 ayat)", $capaian['hafalan']['per_juz'][2]['text']);
+
+        $html = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasi,
+            'terbilang' => OtaDocumentService::terbilang(200000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 28 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasi->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+            'capaianSiswa' => $capaian,
+        ])->render();
+
+        $this->assertStringContainsString('Total: 1 Juz Tuntas (212 Ayat)', $html);
+        $this->assertStringContainsString('Juz 1: Tuntas (148 ayat)', $html);
+        $this->assertStringContainsString('Juz 2 (20/111 ayat): QS. Al-Baqarah (20 ayat)', $html);
+        $this->assertStringContainsString('QS. An-Naba&#039; (40 ayat), QS. Al-Ikhlas (4 ayat)', $html);
+
+        $pubResp = $this->get(route('beasiswa-ota.v-kwitansi', $alokasi->nomor_kwitansi));
+        $pubResp->assertStatus(200);
+        $pubResp->assertSee('Total: 1 Juz Tuntas (212 Ayat)');
+        $pubResp->assertSee('Juz 1: Tuntas (148 ayat)');
+        $pubResp->assertSee('Juz 2 (20/111 ayat): QS. Al-Baqarah (20 ayat)');
+    }
+
+    public function test_kwitansi_pdf_uses_formal_black_text_colors(): void
+    {
+        $siswa = $this->createSiswa('Siswa Hitam Formal', $this->rombelXI);
+        $alokasi = $this->createAlokasi($siswa, $this->semGanjil2026, 'OTA-KW-HITAM-01');
+
+        $html = view('beasiswaota::pdf.kwitansi-penyaluran', [
+            'school' => School::current(),
+            'alokasi' => $alokasi,
+            'terbilang' => OtaDocumentService::terbilang(200000) . ' Rupiah',
+            'bendaharaNama' => 'Bendahara OTA',
+            'kepsekNama' => 'Kepala Sekolah',
+            'kepsekNip' => '-',
+            'titimangsa' => 'Garut, 28 Desember 2026',
+            'verifyUrl' => route('beasiswa-ota.v-kwitansi', $alokasi->nomor_kwitansi),
+            'qrCodePng' => '',
+            'kopPath' => null,
+        ])->render();
+
+        $this->assertMatchesRegularExpression('/body\s*\{[^}]*color:\s*#000000;/s', $html);
+
+        foreach (['#0f172a', '#1e293b', '#334155', '#475569', '#64748b', '#94a3b8'] as $slateColor) {
+            $this->assertStringNotContainsString($slateColor, strtolower($html));
+        }
     }
 }

@@ -11,7 +11,9 @@ use App\Modules\BeasiswaOta\Models\KelompokAnggota;
 use App\Modules\BeasiswaOta\Models\OtaSetting;
 use App\Modules\Kepesantrenan\Models\PesantrenHafalanSiswa;
 use App\Modules\Kepesantrenan\Models\PesantrenSetoranHafalan;
+use App\Modules\Kepesantrenan\Models\QuranSurah;
 use App\Modules\Kepesantrenan\Services\HafalanRankService;
+use App\Modules\Kepesantrenan\Services\QuranHelper;
 use App\Modules\Kesiswaan\Models\RombelSiswa;
 use App\Modules\Kesiswaan\Models\Siswa;
 use App\Modules\Penilaian\Models\NilaiAkhir;
@@ -497,6 +499,11 @@ class OtaDocumentService
                 'hafalan' => [
                     'jenis' => 'Capaian Hafalan',
                     'keterangan' => 'Belum ada data hafalan',
+                    'summary' => null,
+                    'per_juz' => [],
+                    'latest_setoran' => null,
+                    'juz_tuntas_count' => 0,
+                    'total_ayat' => 0,
                     'has_data' => false,
                 ],
                 'rapor' => [
@@ -517,7 +524,9 @@ class OtaDocumentService
 
     protected static function resolveCapaianHafalan(Siswa $siswa): array
     {
-        $totalAyat = PesantrenHafalanSiswa::where('siswa_id', $siswa->id)->count();
+        $hafalanRows = PesantrenHafalanSiswa::where('siswa_id', $siswa->id)
+            ->get(['surah_id', 'ayat_number']);
+        $totalAyat = $hafalanRows->count();
 
         $latestSetoran = PesantrenSetoranHafalan::with('surah')
             ->where('siswa_id', $siswa->id)
@@ -529,24 +538,157 @@ class OtaDocumentService
             return [
                 'jenis' => 'Capaian Hafalan',
                 'keterangan' => 'Belum ada data hafalan',
+                'summary' => null,
+                'per_juz' => [],
+                'latest_setoran' => null,
+                'juz_tuntas_count' => 0,
+                'total_ayat' => 0,
                 'has_data' => false,
             ];
         }
 
-        $parts = [];
-
-        if ($totalAyat > 0) {
-            $juz = round($totalAyat / HafalanRankService::AYAT_PER_JUZ, 2);
-            $parts[] = number_format($juz, 2, ',', '.') . ' Juz (' . number_format($totalAyat, 0, ',', '.') . ' Ayat)';
+        $allSurahs = QuranHelper::getAllSurahs();
+        $surahNames = [];
+        foreach ($allSurahs as $nomor => $info) {
+            $surahNames[(int) $nomor] = (string) $info['nama'];
+        }
+        $dbSurahNames = QuranSurah::pluck('nama_latin', 'nomor_surah');
+        foreach ($dbSurahNames as $nomor => $namaLatin) {
+            if (filled($namaLatin)) {
+                $surahNames[(int) $nomor] = (string) $namaLatin;
+            }
         }
 
+        $perJuz = [];
+        $juzTuntasCount = 0;
+
+        if ($totalAyat > 0) {
+            $memorizedMap = [];
+            foreach ($hafalanRows as $row) {
+                $memorizedMap["{$row->surah_id}_{$row->ayat_number}"] = true;
+            }
+
+            for ($juz = 1; $juz <= 30; $juz++) {
+                $sections = QuranHelper::getJuzSections($juz);
+                $juzTotal = 0;
+                $juzMemorized = 0;
+                $surahsInJuz = [];
+
+                foreach ($sections as $sec) {
+                    $secSurahId = (int) $sec['surah'];
+                    $secStart = (int) $sec['start'];
+                    $secEnd = (int) $sec['end'];
+                    $juzTotal += ($secEnd - $secStart + 1);
+
+                    $countInSec = 0;
+                    for ($a = $secStart; $a <= $secEnd; $a++) {
+                        if (isset($memorizedMap["{$secSurahId}_{$a}"])) {
+                            $countInSec++;
+                        }
+                    }
+
+                    if ($countInSec > 0) {
+                        $juzMemorized += $countInSec;
+                        $surahsInJuz[] = [
+                            'surah_id' => $secSurahId,
+                            'nama' => $surahNames[$secSurahId] ?? ('Surah #' . $secSurahId),
+                            'ayat_count' => $countInSec,
+                        ];
+                    }
+                }
+
+                if ($juzMemorized === 0) {
+                    continue;
+                }
+
+                $isTuntas = ($juzTotal > 0 && $juzMemorized >= $juzTotal);
+                if ($isTuntas) {
+                    $juzTuntasCount++;
+                    $text = 'Juz ' . $juz . ': Tuntas (' . number_format($juzTotal, 0, ',', '.') . ' ayat)';
+                } else {
+                    $surahTexts = array_map(
+                        fn (array $s) => 'QS. ' . $s['nama'] . ' (' . number_format($s['ayat_count'], 0, ',', '.') . ' ayat)',
+                        $surahsInJuz
+                    );
+                    $text = 'Juz ' . $juz
+                        . ' (' . number_format($juzMemorized, 0, ',', '.') . '/' . number_format($juzTotal, 0, ',', '.') . ' ayat): '
+                        . implode(', ', $surahTexts);
+                }
+
+                $perJuz[] = [
+                    'juz' => $juz,
+                    'memorized_ayat' => $juzMemorized,
+                    'total_ayat' => $juzTotal,
+                    'is_tuntas' => $isTuntas,
+                    'surahs' => $surahsInJuz,
+                    'text' => $text,
+                ];
+            }
+        } else {
+            // Fallback ketika pesantren_hafalan_siswas kosong namun log setoran ada
+            $setorans = PesantrenSetoranHafalan::with('surah')
+                ->where('siswa_id', $siswa->id)
+                ->get();
+
+            $byJuz = [];
+            $totalAyat = 0;
+
+            foreach ($setorans as $st) {
+                $surahId = (int) $st->surah_id;
+                $ayatCount = (int) ($st->total_ayat ?: max(0, (int) $st->ayat_akhir - (int) $st->ayat_awal + 1));
+                if ($ayatCount <= 0) {
+                    continue;
+                }
+                $totalAyat += $ayatCount;
+                $juz = (int) ($allSurahs[$surahId]['juz_start'] ?? 1);
+                $nama = $st->surah?->nama_latin ?? ($surahNames[$surahId] ?? ('Surah #' . $surahId));
+
+                if (! isset($byJuz[$juz][$surahId])) {
+                    $byJuz[$juz][$surahId] = [
+                        'surah_id' => $surahId,
+                        'nama' => $nama,
+                        'ayat_count' => 0,
+                    ];
+                }
+                $byJuz[$juz][$surahId]['ayat_count'] += $ayatCount;
+            }
+
+            ksort($byJuz);
+            foreach ($byJuz as $juz => $surahMap) {
+                $surahsInJuz = array_values($surahMap);
+                $juzMemorized = array_sum(array_column($surahsInJuz, 'ayat_count'));
+                $juzTotal = QuranHelper::getJuzTotalAyat((int) $juz);
+                $surahTexts = array_map(
+                    fn (array $s) => 'QS. ' . $s['nama'] . ' (' . number_format($s['ayat_count'], 0, ',', '.') . ' ayat)',
+                    $surahsInJuz
+                );
+                $text = 'Juz ' . $juz
+                    . ' (' . number_format($juzMemorized, 0, ',', '.') . ($juzTotal > 0 ? '/' . number_format($juzTotal, 0, ',', '.') : '') . ' ayat): '
+                    . implode(', ', $surahTexts);
+
+                $perJuz[] = [
+                    'juz' => (int) $juz,
+                    'memorized_ayat' => $juzMemorized,
+                    'total_ayat' => $juzTotal,
+                    'is_tuntas' => false,
+                    'surahs' => $surahsInJuz,
+                    'text' => $text,
+                ];
+            }
+        }
+
+        $summary = $juzTuntasCount > 0
+            ? 'Total: ' . $juzTuntasCount . ' Juz Tuntas (' . number_format($totalAyat, 0, ',', '.') . ' Ayat)'
+            : 'Total: ' . number_format($totalAyat, 0, ',', '.') . ' Ayat (Belum mencapai 1 Juz)';
+
+        $latestSetoranText = null;
         if ($latestSetoran) {
-            $surahNama = $latestSetoran->surah?->nama_latin ?? ('Surah #' . $latestSetoran->surah_id);
+            $surahNama = $latestSetoran->surah?->nama_latin ?? ($surahNames[(int) $latestSetoran->surah_id] ?? ('Surah #' . $latestSetoran->surah_id));
             $ayatRange = $latestSetoran->ayat_awal === $latestSetoran->ayat_akhir
                 ? (string) $latestSetoran->ayat_awal
                 : "{$latestSetoran->ayat_awal}-{$latestSetoran->ayat_akhir}";
             $tgl = $latestSetoran->tanggal?->copy()->locale('id')->translatedFormat('d M Y');
-            $parts[] = 'Terakhir: QS. ' . $surahNama . ' ayat ' . $ayatRange . ($tgl ? " ({$tgl})" : '');
+            $latestSetoranText = 'Setoran terakhir: QS. ' . $surahNama . ' ayat ' . $ayatRange . ($tgl ? " ({$tgl})" : '');
         } elseif ($totalAyat > 0) {
             $latestHafalan = PesantrenHafalanSiswa::with('surah')
                 ->where('siswa_id', $siswa->id)
@@ -555,15 +697,26 @@ class OtaDocumentService
                 ->first();
 
             if ($latestHafalan) {
-                $surahNama = $latestHafalan->surah?->nama_latin ?? ('Surah #' . $latestHafalan->surah_id);
+                $surahNama = $latestHafalan->surah?->nama_latin ?? ($surahNames[(int) $latestHafalan->surah_id] ?? ('Surah #' . $latestHafalan->surah_id));
                 $tgl = $latestHafalan->tanggal_hafal?->copy()->locale('id')->translatedFormat('d M Y');
-                $parts[] = 'Terakhir: QS. ' . $surahNama . ' ayat ' . $latestHafalan->ayat_number . ($tgl ? " ({$tgl})" : '');
+                $latestSetoranText = 'Setoran terakhir: QS. ' . $surahNama . ' ayat ' . $latestHafalan->ayat_number . ($tgl ? " ({$tgl})" : '');
             }
         }
 
+        $lines = array_values(array_filter(array_merge(
+            [$summary],
+            array_column($perJuz, 'text'),
+            [$latestSetoranText]
+        )));
+
         return [
             'jenis' => 'Capaian Hafalan',
-            'keterangan' => implode(' • ', $parts),
+            'keterangan' => implode("\n", $lines),
+            'summary' => $summary,
+            'per_juz' => $perJuz,
+            'latest_setoran' => $latestSetoranText,
+            'juz_tuntas_count' => $juzTuntasCount,
+            'total_ayat' => $totalAyat,
             'has_data' => true,
         ];
     }
