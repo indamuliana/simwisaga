@@ -3,9 +3,22 @@
 namespace App\Modules\BeasiswaOta\Services;
 
 use App\Core\Services\QrCodeService;
+use App\Modules\Akademik\Models\Semester;
 use App\Modules\BeasiswaOta\Models\Alokasi;
 use App\Modules\BeasiswaOta\Models\DonasiMasuk;
 use App\Modules\BeasiswaOta\Models\OtaSetting;
+use App\Modules\Kepesantrenan\Models\PesantrenHafalanSiswa;
+use App\Modules\Kepesantrenan\Models\PesantrenSetoranHafalan;
+use App\Modules\Kepesantrenan\Services\HafalanRankService;
+use App\Modules\Kesiswaan\Models\RombelSiswa;
+use App\Modules\Kesiswaan\Models\Siswa;
+use App\Modules\Penilaian\Models\NilaiAkhir;
+use App\Modules\Penilaian\Models\NilaiFormatif;
+use App\Modules\Penilaian\Models\NilaiMapelPilihanAkhir;
+use App\Modules\Penilaian\Models\NilaiSumatif;
+use App\Modules\Pkl\Models\PklPenempatan;
+use App\Modules\Rapor\Services\RaporScoreService;
+use App\Modules\SeniBudaya\Models\SeniBudayaAnggota;
 use App\Modules\Sistem\Models\School;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdfWrapper;
@@ -222,6 +235,8 @@ class OtaDocumentService
             $bendaharaNama = 'Bendahara Program OTA';
         }
 
+        $capaianSiswa = static::buildCapaianSiswa($alokasi);
+
         $data = [
             'school' => $school,
             'alokasi' => $alokasi,
@@ -233,9 +248,263 @@ class OtaDocumentService
             'verifyUrl' => $verifyUrl,
             'qrCodePng' => $qrCodePng,
             'kopPath' => $kopPath,
+            'capaianSiswa' => $capaianSiswa,
         ];
 
         return Pdf::loadView('beasiswaota::pdf.kwitansi-penyaluran', $data)
             ->setPaper('A4', 'portrait');
+    }
+
+    /**
+     * Susun data tabel Capaian Akademik dan Non-Akademik siswa untuk kwitansi & verifikasi QR.
+     */
+    public static function buildCapaianSiswa(Alokasi $alokasi): array
+    {
+        $alokasi->loadMissing(['siswa.rombel', 'semester.tahunAjaran']);
+
+        if (! $alokasi->siswa) {
+            return [
+                'hafalan' => [
+                    'jenis' => 'Capaian Hafalan',
+                    'keterangan' => 'Belum ada data hafalan',
+                    'has_data' => false,
+                ],
+                'rapor' => [
+                    'jenis' => 'Rata-rata Nilai Rapor',
+                    'keterangan' => 'Belum ada nilai rapor',
+                    'has_data' => false,
+                    'rata_rata' => null,
+                    'semester_label' => null,
+                ],
+            ];
+        }
+
+        return [
+            'hafalan' => static::resolveCapaianHafalan($alokasi->siswa),
+            'rapor' => static::resolveRataRataNilaiRapor($alokasi->siswa, $alokasi->semester),
+        ];
+    }
+
+    protected static function resolveCapaianHafalan(Siswa $siswa): array
+    {
+        $totalAyat = PesantrenHafalanSiswa::where('siswa_id', $siswa->id)->count();
+
+        $latestSetoran = PesantrenSetoranHafalan::with('surah')
+            ->where('siswa_id', $siswa->id)
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($totalAyat === 0 && ! $latestSetoran) {
+            return [
+                'jenis' => 'Capaian Hafalan',
+                'keterangan' => 'Belum ada data hafalan',
+                'has_data' => false,
+            ];
+        }
+
+        $parts = [];
+
+        if ($totalAyat > 0) {
+            $juz = round($totalAyat / HafalanRankService::AYAT_PER_JUZ, 2);
+            $parts[] = number_format($juz, 2, ',', '.') . ' Juz (' . number_format($totalAyat, 0, ',', '.') . ' Ayat)';
+        }
+
+        if ($latestSetoran) {
+            $surahNama = $latestSetoran->surah?->nama_latin ?? ('Surah #' . $latestSetoran->surah_id);
+            $ayatRange = $latestSetoran->ayat_awal === $latestSetoran->ayat_akhir
+                ? (string) $latestSetoran->ayat_awal
+                : "{$latestSetoran->ayat_awal}-{$latestSetoran->ayat_akhir}";
+            $tgl = $latestSetoran->tanggal?->copy()->locale('id')->translatedFormat('d M Y');
+            $parts[] = 'Terakhir: QS. ' . $surahNama . ' ayat ' . $ayatRange . ($tgl ? " ({$tgl})" : '');
+        } elseif ($totalAyat > 0) {
+            $latestHafalan = PesantrenHafalanSiswa::with('surah')
+                ->where('siswa_id', $siswa->id)
+                ->orderByDesc('tanggal_hafal')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($latestHafalan) {
+                $surahNama = $latestHafalan->surah?->nama_latin ?? ('Surah #' . $latestHafalan->surah_id);
+                $tgl = $latestHafalan->tanggal_hafal?->copy()->locale('id')->translatedFormat('d M Y');
+                $parts[] = 'Terakhir: QS. ' . $surahNama . ' ayat ' . $latestHafalan->ayat_number . ($tgl ? " ({$tgl})" : '');
+            }
+        }
+
+        return [
+            'jenis' => 'Capaian Hafalan',
+            'keterangan' => implode(' • ', $parts),
+            'has_data' => true,
+        ];
+    }
+
+    protected static function resolveRataRataNilaiRapor(Siswa $siswa, ?Semester $preferredSemester): array
+    {
+        $raporService = new RaporScoreService();
+        $resolvedAvg = null;
+        $resolvedSemester = null;
+
+        if ($preferredSemester) {
+            $preferredSemester->loadMissing('tahunAjaran');
+            $avg = static::calculatePemerintahSemesterAverage($raporService, $siswa, $preferredSemester);
+            if ($avg !== null) {
+                $resolvedAvg = $avg;
+                $resolvedSemester = $preferredSemester;
+            }
+        }
+
+        if ($resolvedAvg === null) {
+            $candidateIds = static::findCandidateSemesterIdsForSiswa($siswa->id);
+            if ($preferredSemester) {
+                $candidateIds = array_values(array_filter(
+                    $candidateIds,
+                    fn (int $id) => $id !== (int) $preferredSemester->id
+                ));
+            }
+
+            if (! empty($candidateIds)) {
+                $candidates = Semester::with('tahunAjaran')
+                    ->whereIn('id', $candidateIds)
+                    ->get()
+                    ->sortByDesc(function (Semester $sem) {
+                        $ta = (string) ($sem->tahunAjaran?->nama ?? '');
+                        $semOrder = str_contains(strtolower((string) $sem->semester), 'genap') ? 2 : 1;
+                        return [$ta, $semOrder, (int) $sem->id];
+                    })
+                    ->values();
+
+                foreach ($candidates as $sem) {
+                    $avg = static::calculatePemerintahSemesterAverage($raporService, $siswa, $sem);
+                    if ($avg !== null) {
+                        $resolvedAvg = $avg;
+                        $resolvedSemester = $sem;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($resolvedAvg === null || ! $resolvedSemester) {
+            return [
+                'jenis' => 'Rata-rata Nilai Rapor',
+                'keterangan' => 'Belum ada nilai rapor',
+                'has_data' => false,
+                'rata_rata' => null,
+                'semester_label' => null,
+            ];
+        }
+
+        $semLabel = trim('Semester ' . ucfirst(strtolower((string) $resolvedSemester->semester)) . ' ' . ($resolvedSemester->tahunAjaran?->nama ?? ''));
+
+        return [
+            'jenis' => 'Rata-rata Nilai Rapor',
+            'keterangan' => number_format($resolvedAvg, 2, ',', '.') . " ({$semLabel})",
+            'has_data' => true,
+            'rata_rata' => $resolvedAvg,
+            'semester_label' => $semLabel,
+        ];
+    }
+
+    protected static function findCandidateSemesterIdsForSiswa(int $siswaId): array
+    {
+        $ids = collect();
+
+        $ids = $ids->merge(
+            NilaiAkhir::query()
+                ->join('penugasan_mengajars', 'penugasan_mengajars.id', '=', 'nilai_akhirs.penugasan_mengajar_id')
+                ->where('nilai_akhirs.siswa_id', $siswaId)
+                ->whereNotNull('penugasan_mengajars.semester_id')
+                ->distinct()
+                ->pluck('penugasan_mengajars.semester_id')
+        );
+
+        $ids = $ids->merge(
+            NilaiFormatif::query()
+                ->join('tujuan_pembelajarans', 'tujuan_pembelajarans.id', '=', 'nilai_formatifs.tujuan_pembelajaran_id')
+                ->join('penugasan_mengajars', 'penugasan_mengajars.id', '=', 'tujuan_pembelajarans.penugasan_mengajar_id')
+                ->where('nilai_formatifs.siswa_id', $siswaId)
+                ->whereNotNull('penugasan_mengajars.semester_id')
+                ->distinct()
+                ->pluck('penugasan_mengajars.semester_id')
+        );
+
+        $ids = $ids->merge(
+            NilaiSumatif::query()
+                ->join('penugasan_mengajars', 'penugasan_mengajars.id', '=', 'nilai_sumatifs.penugasan_mengajar_id')
+                ->where('nilai_sumatifs.siswa_id', $siswaId)
+                ->whereNotNull('penugasan_mengajars.semester_id')
+                ->distinct()
+                ->pluck('penugasan_mengajars.semester_id')
+        );
+
+        $ids = $ids->merge(
+            NilaiMapelPilihanAkhir::query()
+                ->where('siswa_id', $siswaId)
+                ->whereNotNull('semester_id')
+                ->distinct()
+                ->pluck('semester_id')
+        );
+
+        $ids = $ids->merge(
+            SeniBudayaAnggota::query()
+                ->where('siswa_id', $siswaId)
+                ->whereNotNull('semester_id')
+                ->distinct()
+                ->pluck('semester_id')
+        );
+
+        $ids = $ids->merge(
+            PklPenempatan::query()
+                ->where('siswa_id', $siswaId)
+                ->whereNotNull('semester_id')
+                ->distinct()
+                ->pluck('semester_id')
+        );
+
+        return $ids->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    protected static function calculatePemerintahSemesterAverage(RaporScoreService $raporService, Siswa $siswa, Semester $semester): ?float
+    {
+        $siswaForSemester = clone $siswa;
+
+        $rr = RombelSiswa::with('rombel')
+            ->where('siswa_id', $siswa->id)
+            ->where('tahun_ajaran_id', $semester->tahun_ajaran_id)
+            ->first();
+
+        if ($rr && $rr->rombel) {
+            $siswaForSemester->rombel_id = $rr->rombel_id;
+            $siswaForSemester->setRelation('rombel', $rr->rombel);
+        } elseif ($siswa->rombel?->tahun_ajaran_id !== $semester->tahun_ajaran_id) {
+            $historicalRombel = NilaiAkhir::with('penugasanMengajar.rombel')
+                ->where('siswa_id', $siswa->id)
+                ->whereHas('penugasanMengajar', fn ($q) => $q->where('semester_id', $semester->id))
+                ->first()
+                ?->penugasanMengajar
+                ?->rombel;
+
+            if ($historicalRombel) {
+                $siswaForSemester->rombel_id = $historicalRombel->id;
+                $siswaForSemester->setRelation('rombel', $historicalRombel);
+            }
+        }
+
+        $records = $raporService->getPemerintahAcademicRecords($siswaForSemester, $semester);
+
+        $scores = $records
+            ->filter(fn ($row) => isset($row->nilai_akhir) && $row->nilai_akhir !== null && is_numeric($row->nilai_akhir))
+            ->map(fn ($row) => (float) $row->nilai_akhir)
+            ->values();
+
+        if ($scores->isEmpty()) {
+            return null;
+        }
+
+        return round((float) $scores->avg(), 2);
     }
 }

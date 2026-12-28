@@ -16,6 +16,9 @@
     </style>
 </head>
 <body class="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    @php
+        $capaianSiswa = $capaianSiswa ?? \App\Modules\BeasiswaOta\Services\OtaDocumentService::buildCapaianSiswa($alokasi);
+    @endphp
     <div class="max-w-lg w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-4">
         <!-- Header Sekolah -->
         <div class="bg-gradient-to-r from-slate-900 to-slate-800 text-white p-5 text-center">
@@ -129,6 +132,36 @@
                                 </td>
                             </tr>
                             @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Capaian Akademik dan Non-Akademik -->
+            <div class="pt-2">
+                <div class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+                    Capaian Akademik dan Non-Akademik
+                </div>
+                <div class="border border-slate-200 rounded-lg overflow-hidden">
+                    <table class="w-full text-xs">
+                        <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                            <tr>
+                                <th class="py-2 px-3 text-center w-10">No</th>
+                                <th class="py-2 px-3 text-left w-40">Jenis Capaian</th>
+                                <th class="py-2 px-3 text-left">Keterangan</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr>
+                                <td class="py-2 px-3 text-center text-slate-600">1</td>
+                                <td class="py-2 px-3 font-semibold text-slate-800">{{ $capaianSiswa['hafalan']['jenis'] }}</td>
+                                <td class="py-2 px-3 text-slate-700">{{ $capaianSiswa['hafalan']['keterangan'] }}</td>
+                            </tr>
+                            <tr>
+                                <td class="py-2 px-3 text-center text-slate-600">2</td>
+                                <td class="py-2 px-3 font-semibold text-slate-800">{{ $capaianSiswa['rapor']['jenis'] }}</td>
+                                <td class="py-2 px-3 text-slate-700">{{ $capaianSiswa['rapor']['keterangan'] }}</td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>

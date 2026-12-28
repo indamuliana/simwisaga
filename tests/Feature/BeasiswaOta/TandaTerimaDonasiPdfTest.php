@@ -297,11 +297,19 @@ class TandaTerimaDonasiPdfTest extends TestCase
             'kopPath' => null,
         ])->render();
 
-        // Validasi header Komponen dan hilangnya Keterangan & Surplus
-        $this->assertStringContainsString('<th>Komponen</th>', $html);
-        $this->assertStringNotContainsString('<th>Keterangan</th>', $html);
+        // Validasi header Komponen dan hilangnya Keterangan & Surplus pada tabel komponen
+        preg_match('/<table class="content-table">(.*?)<\/table>/s', $html, $komponenTableMatch);
+        $this->assertNotEmpty($komponenTableMatch[1] ?? '');
+        $komponenTableHtml = $komponenTableMatch[1];
+
+        $this->assertStringContainsString('<th>Komponen</th>', $komponenTableHtml);
+        $this->assertStringNotContainsString('<th>Keterangan</th>', $komponenTableHtml);
         $this->assertStringNotContainsString('Surplus Kelompok Dialihkan ke Kas Insidental:', $html);
         $this->assertStringNotContainsString('(spp)', strtolower($html));
+        $this->assertStringContainsString('Capaian Akademik dan Non-Akademik', $html);
+        $this->assertStringContainsString('Jenis Capaian', $html);
+        $this->assertStringContainsString('Capaian Hafalan', $html);
+        $this->assertStringContainsString('Rata-rata Nilai Rapor', $html);
         $this->assertStringContainsString('data:image/png;base64,', $html);
         $this->assertStringContainsString('Scan untuk Verifikasi Sah', $html);
     }

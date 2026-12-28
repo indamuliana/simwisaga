@@ -128,13 +128,15 @@ class OtaPrintController extends Controller
         }
         $kepsekNama = $school?->kepala_sekolah_nama ?? OtaSetting::get('kepsek_nama', 'Kepala Sekolah');
         $terbilang = OtaDocumentService::terbilang((float) $alokasi->total_nominal) . ' Rupiah';
+        $capaianSiswa = OtaDocumentService::buildCapaianSiswa($alokasi);
 
         return view('beasiswaota::public.verifikasi-penyaluran', compact(
             'alokasi',
             'school',
             'bendaharaNama',
             'kepsekNama',
-            'terbilang'
+            'terbilang',
+            'capaianSiswa'
         ));
     }
 

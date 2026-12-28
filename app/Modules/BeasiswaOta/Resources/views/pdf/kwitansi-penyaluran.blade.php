@@ -111,16 +111,29 @@
             background-color: #f8fafc;
             border: 1.5px solid #0f172a;
             padding: 6px 12px;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
             border-radius: 4px;
             page-break-inside: avoid;
+        }
+
+        .capaian-section {
+            margin-bottom: 10px;
+            page-break-inside: avoid;
+        }
+        .capaian-title {
+            font-size: 8.5pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: #0f172a;
+            margin-bottom: 4px;
         }
 
         /* Tabel Tanda Tangan: 3 Kolom Sejajar Sempurna */
         .signatures-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 10px;
+            margin-top: 8px;
             text-align: center;
             page-break-inside: avoid;
         }
@@ -142,7 +155,7 @@
             padding-bottom: 4px;
         }
         .sign-space {
-            height: 84px;
+            height: 76px;
         }
         .qr-wrapper {
             margin: 2px auto 1px auto;
@@ -188,6 +201,9 @@
     </style>
 </head>
 <body>
+    @php
+        $capaianSiswa = $capaianSiswa ?? \App\Modules\BeasiswaOta\Services\OtaDocumentService::buildCapaianSiswa($alokasi);
+    @endphp
     {{-- Header Kop Surat Sekolah Resmi dari Sistem --}}
     @if(!empty($kopPath) && file_exists($kopPath))
         <div class="header-kop">
@@ -287,6 +303,32 @@
             Catatan: {{ $alokasi->catatan }}
         </div>
         @endif
+    </div>
+
+    {{-- Tabel Capaian Akademik dan Non-Akademik --}}
+    <div class="capaian-section">
+        <div class="capaian-title">Capaian Akademik dan Non-Akademik</div>
+        <table class="content-table capaian-table" style="margin-bottom: 0;">
+            <thead>
+                <tr>
+                    <th style="width: 28px;" class="text-center">No</th>
+                    <th style="width: 185px;">Jenis Capaian</th>
+                    <th>Keterangan</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="text-center">1</td>
+                    <td><strong>{{ $capaianSiswa['hafalan']['jenis'] }}</strong></td>
+                    <td>{{ $capaianSiswa['hafalan']['keterangan'] }}</td>
+                </tr>
+                <tr>
+                    <td class="text-center">2</td>
+                    <td><strong>{{ $capaianSiswa['rapor']['jenis'] }}</strong></td>
+                    <td>{{ $capaianSiswa['rapor']['keterangan'] }}</td>
+                </tr>
+            </tbody>
+        </table>
     </div>
 
     {{-- Tabel Tanda Tangan: 3 Kolom Sejajar Sempurna --}}
