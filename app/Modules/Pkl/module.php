@@ -8,8 +8,13 @@ return [
     'order' => 85,
     'menu' => [
         [
-            'label' => 'Periode, DU/DI & TP',
+            'label' => 'Periode & TP PKL',
             'route' => 'pkl.master',
+            'permission' => 'pkl.lihat',
+        ],
+        [
+            'label' => 'DUDI / MoU',
+            'route' => 'pkl.dudi-mou',
             'permission' => 'pkl.lihat',
         ],
         [

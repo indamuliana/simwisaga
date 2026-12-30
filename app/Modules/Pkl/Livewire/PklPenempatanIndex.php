@@ -509,7 +509,7 @@ class PklPenempatanIndex extends Component
             'modalCandidateStudents' => $modalCandidateStudents,
             'editStudentName' => $editStudentName,
             'periodes' => PklPeriode::where('semester_id', $this->selectedSemesterId)->orderByDesc('id')->get(),
-            'dudis' => PklDudi::where('is_active', true)->orderBy('nama')->get(),
+            'dudis' => PklDudi::with('jurusans')->where('is_active', true)->orderBy('nama')->get(),
             'pegawais' => Pegawai::where('is_active', true)->orderBy('nama_lengkap')->get(),
             'canKelola' => auth()->user()?->can('pkl.kelola') ?? false,
         ]);

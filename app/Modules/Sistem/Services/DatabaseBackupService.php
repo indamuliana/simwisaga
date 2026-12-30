@@ -37,7 +37,7 @@ class DatabaseBackupService
             'kenaikan_kelass', 'rapor_cetak_logs'
         ],
         'PKL' => [
-            'pkl_periodes', 'pkl_dudis', 'pkl_tps', 'pkl_penempatans',
+            'pkl_periodes', 'pkl_dudis', 'pkl_dudi_jurusan', 'pkl_tps', 'pkl_penempatans',
             'nilai_pkl_tps', 'nilai_pkl_sidangs', 'nilai_pkl_akhirs'
         ],
         'Absensi' => [

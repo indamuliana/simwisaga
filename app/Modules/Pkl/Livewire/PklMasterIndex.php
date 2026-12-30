@@ -5,7 +5,6 @@ namespace App\Modules\Pkl\Livewire;
 use App\Modules\Akademik\Models\Jurusan;
 use App\Modules\Akademik\Models\Semester;
 use App\Modules\Akademik\Support\AcademicContext;
-use App\Modules\Pkl\Models\PklDudi;
 use App\Modules\Pkl\Models\PklPeriode;
 use App\Modules\Pkl\Models\PklTp;
 use App\Modules\Pkl\Services\PklScoreService;
@@ -16,15 +15,13 @@ use Livewire\Component;
 class PklMasterIndex extends Component
 {
     #[Url]
-    public string $activeTab = 'periode'; // 'periode' | 'dudi' | 'tp'
+    public string $activeTab = 'periode'; // 'periode' | 'tp'
 
     #[Url]
     public ?int $selectedSemesterId = null;
 
     #[Url]
     public ?int $selectedJurusanId = null;
-
-    public string $searchDudi = '';
 
     // Form Periode
     public ?int $editPeriodeId = null;
@@ -36,16 +33,6 @@ class PklMasterIndex extends Component
     public float $periodeKkm = 75;
     public bool $periodeActive = true;
 
-    // Form DU/DI
-    public ?int $editDudiId = null;
-    public string $dudiNama = '';
-    public string $dudiBidang = '';
-    public string $dudiKota = '';
-    public string $dudiAlamat = '';
-    public string $dudiPimpinan = '';
-    public string $dudiKontakNama = '';
-    public string $dudiKontakTelp = '';
-
     // Form TP
     public ?int $editTpId = null;
     public string $tpElemen = 'soft_skills';
@@ -55,6 +42,15 @@ class PklMasterIndex extends Component
 
     public function mount(): void
     {
+        if ($this->activeTab === 'dudi') {
+            $this->redirect(route('pkl.dudi-mou'));
+            return;
+        }
+
+        if (! in_array($this->activeTab, ['periode', 'tp'], true)) {
+            $this->activeTab = 'periode';
+        }
+
         $sem = AcademicContext::currentSemester() ?? Semester::orderByDesc('id')->first();
         $this->selectedSemesterId ??= $sem?->id;
         $this->selectedJurusanId ??= Jurusan::where('is_active', true)->orderBy('id')->value('id');
@@ -132,68 +128,6 @@ class PklMasterIndex extends Component
         $this->periodeActive = true;
     }
 
-    // --- DU/DI ---
-    public function saveDudi(): void
-    {
-        $this->authorizeKelola();
-        $this->validate([
-            'dudiNama' => 'required|string|max:190',
-            'dudiBidang' => 'nullable|string|max:150',
-            'dudiKota' => 'nullable|string|max:100',
-            'dudiAlamat' => 'nullable|string|max:500',
-            'dudiPimpinan' => 'nullable|string|max:150',
-            'dudiKontakNama' => 'nullable|string|max:150',
-            'dudiKontakTelp' => 'nullable|string|max:50',
-        ]);
-
-        PklDudi::updateOrCreate(
-            ['id' => $this->editDudiId],
-            [
-                'nama' => trim($this->dudiNama),
-                'bidang_usaha' => trim($this->dudiBidang) ?: null,
-                'kota' => trim($this->dudiKota) ?: null,
-                'alamat' => trim($this->dudiAlamat) ?: null,
-                'pimpinan_nama' => trim($this->dudiPimpinan) ?: null,
-                'kontak_nama' => trim($this->dudiKontakNama) ?: null,
-                'kontak_telepon' => trim($this->dudiKontakTelp) ?: null,
-                'is_active' => true,
-            ]
-        );
-
-        $this->resetDudiForm();
-        session()->flash('pkl_success', 'Data Mitra DU/DI berhasil disimpan.');
-    }
-
-    public function editDudi(int $id): void
-    {
-        $d = PklDudi::findOrFail($id);
-        $this->editDudiId = $d->id;
-        $this->dudiNama = $d->nama;
-        $this->dudiBidang = (string) ($d->bidang_usaha ?? '');
-        $this->dudiKota = (string) ($d->kota ?? '');
-        $this->dudiAlamat = (string) ($d->alamat ?? '');
-        $this->dudiPimpinan = (string) ($d->pimpinan_nama ?? '');
-        $this->dudiKontakNama = (string) ($d->kontak_nama ?? '');
-        $this->dudiKontakTelp = (string) ($d->kontak_telepon ?? '');
-    }
-
-    public function deleteDudi(int $id): void
-    {
-        $this->authorizeKelola();
-        $dudi = PklDudi::withCount('penempatans')->findOrFail($id);
-        if ($dudi->penempatans_count > 0) {
-            session()->flash('pkl_error', 'Mitra DU/DI tidak dapat dihapus karena masih memiliki penempatan siswa.');
-            return;
-        }
-        $dudi->delete();
-        session()->flash('pkl_success', 'Mitra DU/DI berhasil dihapus.');
-    }
-
-    public function resetDudiForm(): void
-    {
-        $this->reset(['editDudiId', 'dudiNama', 'dudiBidang', 'dudiKota', 'dudiAlamat', 'dudiPimpinan', 'dudiKontakNama', 'dudiKontakTelp']);
-    }
-
     // --- TP ---
     public function seedDefaultTps(bool $allJurusans = false): void
     {
@@ -269,15 +203,6 @@ class PklMasterIndex extends Component
             ? PklPeriode::withCount('penempatans')->where('semester_id', $this->selectedSemesterId)->orderByDesc('id')->get()
             : collect();
 
-        $dudis = PklDudi::with(['penempatans.siswa.rombel.jurusan'])
-            ->withCount('penempatans')
-            ->when(trim($this->searchDudi) !== '', function ($q) {
-                $t = '%' . trim($this->searchDudi) . '%';
-                $q->where(fn ($sub) => $sub->where('nama', 'like', $t)->orWhere('kota', 'like', $t)->orWhere('bidang_usaha', 'like', $t));
-            })
-            ->orderBy('nama')
-            ->get();
-
         $tps = ($this->selectedSemesterId && $this->selectedJurusanId)
             ? PklTp::where('semester_id', $this->selectedSemesterId)
                 ->where('jurusan_id', $this->selectedJurusanId)
@@ -289,7 +214,6 @@ class PklMasterIndex extends Component
             'semesters' => $semesters,
             'jurusans' => $jurusans,
             'periodes' => $periodes,
-            'dudis' => $dudis,
             'tps' => $tps,
             'canKelola' => auth()->user()?->can('pkl.kelola') ?? false,
             'elemenLabels' => PklTp::ELEMEN_LABELS,

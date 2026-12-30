@@ -328,7 +328,11 @@
                             <select wire:model.live="formDudiId" class="w-full rounded-xl border-border bg-surface text-text-main text-xs">
                                 <option value="">-- Pilih DU/DI --</option>
                                 @foreach($dudis as $d)
-                                    <option value="{{ $d->id }}">{{ $d->nama }} ({{ $d->lokasi_ringkas }})</option>
+                                    @php
+                                        $jurLabel = $d->jurusans->pluck('kode')->implode(', ');
+                                        $mouLabel = $d->mou_status_meta['label'] ?? 'Belum MoU';
+                                    @endphp
+                                    <option value="{{ $d->id }}">{{ $d->nama }} ({{ $d->lokasi_ringkas }}){{ $jurLabel !== '' ? " [{$jurLabel}]" : '' }} &bull; MoU: {{ $mouLabel }}</option>
                                 @endforeach
                             </select>
                             @error('formDudiId') <span class="text-rose-600">{{ $message }}</span> @enderror
